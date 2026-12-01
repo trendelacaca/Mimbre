@@ -2216,6 +2216,14 @@ impl Studio {
                 "",
                 self.merge_blocked().is_none(),
             ),
+            // Mimbre: every clip of this one's kind, to edit them together.
+            action(
+                "select-same-kind",
+                t("shortcuts.selectSameKind"),
+                Glyph::None,
+                &keymap::label(&self.prefs, "select-same-kind"),
+                true,
+            ),
             action(
                 "freeze",
                 t("studio.freezeFrame"),

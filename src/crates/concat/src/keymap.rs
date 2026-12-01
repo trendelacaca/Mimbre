@@ -77,6 +77,12 @@ pub const ACTIONS: &[Action] = &[
         id: "select-all",
         defaults: &["ctrl+a"],
     },
+    // Mimbre: every clip of the selected one's kind - every title, every
+    // picture, every sound - so a batch is one chord away.
+    Action {
+        id: "select-same-kind",
+        defaults: &["ctrl+shift+a"],
+    },
     Action {
         id: "copy",
         defaults: &["ctrl+c"],
@@ -210,6 +216,7 @@ pub fn name(id: &str) -> String {
         "undo" => i18n::t("studio.undo"),
         "redo" => i18n::t("studio.redo"),
         "select-all" => i18n::t("shortcuts.selectAll"),
+        "select-same-kind" => i18n::t("shortcuts.selectSameKind"),
         "copy" => i18n::t("common.copy"),
         "paste" => i18n::t("studio.paste"),
         "duplicate" => i18n::t("studio.duplicate"),

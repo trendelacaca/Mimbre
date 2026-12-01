@@ -1,7 +1,7 @@
 id = "default"
 name = "Title"
 language = "Latin"
-order = 0
+order = -100
 
 [style]
 content = "New title"

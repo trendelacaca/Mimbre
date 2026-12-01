@@ -1,0 +1,22 @@
+# Mimbre: el subtítulo con rebote del editor de antes (Arial Black → Archivo Black).
+id = "mimbre.subtitulo-rebote"
+name = "Subtítulo rebote"
+language = "Latin"
+order = -20
+offsetY = 0.3
+
+[style]
+content = "Subtítulo con rebote"
+fontFamily = "Archivo Black"
+fontWeight = 400
+fontSize = 0.05
+color = "#ffffff"
+strokeWidth = 0.008
+strokeColor = "#000000"
+shadow = true
+
+[motion]
+enter = "pop"
+enterSeconds = 0.35
+exit = "zoom-out"
+exitSeconds = 0.2

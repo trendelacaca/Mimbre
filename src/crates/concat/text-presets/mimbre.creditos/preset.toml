@@ -1,0 +1,20 @@
+# Mimbre: los créditos en cursiva (Georgia → DM Serif Display).
+id = "mimbre.creditos"
+name = "Créditos"
+language = "Latin"
+order = -14
+
+[style]
+content = "Dirigido por\nTu nombre"
+fontFamily = "DM Serif Display"
+fontWeight = 400
+fontSize = 0.045
+italic = true
+color = "#ffffff"
+shadow = true
+
+[motion]
+enter = "rise"
+enterSeconds = 0.8
+exit = "fade"
+exitSeconds = 0.8

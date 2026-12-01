@@ -283,15 +283,21 @@ impl Studio {
         len: TickLen,
         preset: &str,
     ) -> Option<String> {
-        let (title, offset_y, font) = match self.text_presets.iter().find(|held| held.id == preset)
-        {
-            Some(found) => (
-                found.style.clone(),
-                found.offset_y,
-                presets::install_font(&self.host.dirs, found),
-            ),
-            None => (new_title_style(&self.prefs), None, None),
-        };
+        let (title, offset_y, font, motion) =
+            match self.text_presets.iter().find(|held| held.id == preset) {
+                Some(found) => (
+                    found.style.clone(),
+                    found.offset_y,
+                    presets::install_font(&self.host.dirs, found),
+                    found.motion.clone(),
+                ),
+                None => (
+                    new_title_style(&self.prefs),
+                    None,
+                    None,
+                    model::Motion::default(),
+                ),
+            };
         // Over the picture, not under it: the first free lane above every
         // occupied one, minted at the top when there is none. A drop onto a
         // lane names its lane and is placed there regardless.
@@ -303,12 +309,27 @@ impl Studio {
             offset_y,
             title: Some(title),
         };
-        match font {
+        let made = match font {
             Some((family, path)) => self.apply_making(Command::Batch {
                 commands: vec![Command::AddFont { family, path }, add],
             }),
             None => self.apply_making(add),
+        };
+        // Mimbre: a preset that animates (the subtitles of the old editor
+        // bounce in) puts its moves on the new title.
+        if motion != model::Motion::default()
+            && let Some(id) = made.as_deref()
+            && let Some(item) = doc_view::parse::<ItemId>(id)
+        {
+            self.apply(Command::UpdateClip {
+                item,
+                patch: ItemPatch {
+                    motion: Some(motion),
+                    ..ItemPatch::default()
+                },
+            });
         }
+        made
     }
 
     /// A shape from the Stickers page, placed the way a title is: over

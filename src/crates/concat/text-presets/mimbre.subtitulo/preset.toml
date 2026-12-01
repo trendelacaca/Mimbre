@@ -1,0 +1,15 @@
+# Mimbre: el subtítulo simple sobre una franja oscura.
+id = "mimbre.subtitulo"
+name = "Subtítulo"
+language = "Latin"
+order = -17
+offsetY = 0.37
+
+[style]
+content = "Escribe aquí tu subtítulo"
+fontFamily = "Inter"
+fontWeight = 400
+fontSize = 0.035
+color = "#ffffff"
+background = "#0000008c"
+shadow = false

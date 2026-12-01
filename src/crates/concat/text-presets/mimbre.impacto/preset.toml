@@ -1,0 +1,19 @@
+# Mimbre: el ¡WOW! naranja del editor de antes (Impact → Anton).
+id = "mimbre.impacto"
+name = "Impacto"
+language = "Latin"
+order = -15
+
+[style]
+content = "¡WOW!"
+fontFamily = "Anton"
+fontWeight = 400
+fontSize = 0.13
+color = "#e08a3c"
+strokeWidth = 0.008
+strokeColor = "#1d1027"
+shadow = false
+
+[motion]
+enter = "rise"
+enterSeconds = 0.35
