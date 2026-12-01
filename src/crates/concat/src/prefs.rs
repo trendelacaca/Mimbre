@@ -562,7 +562,7 @@ impl Preferences {
     /// Whether a click in the lanes moves the playhead; see the field of
     /// the same name.
     pub fn click_moves_playhead(&self) -> bool {
-        self.click_moves_playhead.unwrap_or(true)
+        self.click_moves_playhead.unwrap_or(false)
     }
 
     /// Whether a scrubbed playhead snaps and steps; see `playhead_snap`.
@@ -982,13 +982,13 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    /// A settings file that says nothing about clicks in the lanes moves
-    /// the playhead with them, as the timeline always has; the switch's Off
-    /// is written as `clickMovesPlayhead` and read back.
+    /// Mimbre: a settings file that says nothing about clicks in the lanes
+    /// leaves the playhead alone (the ruler moves it, as in Filmora); the
+    /// switch is written as `clickMovesPlayhead` and read back.
     #[test]
     fn a_click_moves_the_playhead_until_it_is_switched_off() {
         let untouched: Preferences = serde_json::from_str("{}").unwrap();
-        assert!(untouched.click_moves_playhead());
+        assert!(!untouched.click_moves_playhead());
 
         let off = Preferences {
             click_moves_playhead: Some(false),

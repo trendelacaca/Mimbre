@@ -383,19 +383,42 @@ impl Studio {
             }
         } else if (grip == 6 || grip == 8) && kind == Kind::Text {
             // A title's side grips set where its words wrap, not how wide
-            // its glyphs are; see `Gesture::TextWidth`.
+            // its glyphs are; see `Gesture::TextWidth`. Mimbre: the side
+            // across from the one held stays where it is.
+            let (sin, cos) = rotation.to_radians().sin_cos();
+            let along = dx * cos + dy * sin;
             Gesture::TextWidth {
                 clip: id.to_owned(),
                 centre,
                 rotation,
+                anchor: (centre.0 - along * cos, centre.1 - along * sin),
+                offset: (
+                    shown_at(&clip, KeyProperty::OffsetX, at),
+                    shown_at(&clip, KeyProperty::OffsetY, at),
+                ),
             }
         } else if (grip == 5 || grip == 7) && kind == Kind::Text {
-            // And the top and bottom grips size its box, never its glyphs.
-            // https://github.com/jub0t/Concat/issues/119
-            Gesture::TextHeight {
+            // Mimbre: the top and bottom grips size the words, as the
+            // corners do, from the edge across from the one held - a
+            // box taller than its words was a box nobody could see.
+            let (sin, cos) = rotation.to_radians().sin_cos();
+            let along = -dx * sin + dy * cos;
+            let anchor = (centre.0 + along * sin, centre.1 - along * cos);
+            let offset = (
+                shown_at(&clip, KeyProperty::OffsetX, at),
+                shown_at(&clip, KeyProperty::OffsetY, at),
+            );
+            let px = f64::from(x) * f64::from(width);
+            let py = f64::from(y) * f64::from(height);
+            Gesture::StageScale {
                 clip: id.to_owned(),
+                scale: shown_at(&clip, KeyProperty::Scale, at),
                 centre,
-                rotation,
+                anchor,
+                from: (px - anchor.0).hypot(py - anchor.1).max(1.0),
+                half,
+                offset,
+                lead: (footprint.cx - 0.5 - offset.0, footprint.cy - 0.5 - offset.1),
             }
         } else if grip >= 5 {
             // 5 top, 6 right, 7 bottom, 8 left: the pointer's offset from
@@ -547,8 +570,8 @@ impl Studio {
                 }
                 for origin in origins {
                     let (x, y) = (
-                        (origin.offset_x + dx).clamp(-1.0, 1.0),
-                        (origin.offset_y + dy).clamp(-1.0, 1.0),
+                        (origin.offset_x + dx).clamp(-3.0, 3.0),
+                        (origin.offset_y + dy).clamp(-3.0, 3.0),
                     );
                     self.echo_edit(&origin.clip, |clip| {
                         let at = at_playhead(clip, playhead);
@@ -636,8 +659,8 @@ impl Studio {
                 // anchor's corner stays where it was.
                 let (cx, cy) = (centre.0 / f64::from(width), centre.1 / f64::from(height));
                 let moved = (
-                    (offset.0 + (ax + (cx - ax) * k - cx) - lead.0 * (k - 1.0)).clamp(-1.0, 1.0),
-                    (offset.1 + (ay + (cy - ay) * k - cy) - lead.1 * (k - 1.0)).clamp(-1.0, 1.0),
+                    (offset.0 + (ax + (cx - ax) * k - cx) - lead.0 * (k - 1.0)).clamp(-3.0, 3.0),
+                    (offset.1 + (ay + (cy - ay) * k - cy) - lead.1 * (k - 1.0)).clamp(-3.0, 3.0),
                 );
                 self.echo_edit(clip, |clip| {
                     let at = at_playhead(clip, playhead);
@@ -674,10 +697,10 @@ impl Studio {
                 let moved = (
                     (offset.0
                         + (anchor.0 + (centre.0 - anchor.0) * k - centre.0) / f64::from(width))
-                    .clamp(-1.0, 1.0),
+                    .clamp(-3.0, 3.0),
                     (offset.1
                         + (anchor.1 + (centre.1 - anchor.1) * k - centre.1) / f64::from(height))
-                    .clamp(-1.0, 1.0),
+                    .clamp(-3.0, 3.0),
                 );
                 self.echo_edit(clip, |clip| {
                     let at = at_playhead(clip, playhead);
@@ -702,21 +725,35 @@ impl Studio {
                 clip,
                 centre,
                 rotation,
+                anchor,
+                offset,
             } => {
-                let dx = x * f64::from(width) - centre.0;
-                let dy = y * f64::from(height) - centre.1;
+                // Mimbre: the width is the reach from the side that stays,
+                // and the words' middle follows half way.
+                let dx = x * f64::from(width) - anchor.0;
+                let dy = y * f64::from(height) - anchor.1;
                 let (sin, cos) = rotation.to_radians().sin_cos();
-                let along = (dx * cos + dy * sin).abs();
-                // Twice the reach, as a fraction of the frame; no narrower
-                // than a few percent, or every word stands alone.
-                let mut next = (2.0 * along / f64::from(width)).clamp(0.03, 2.0);
+                let signed = dx * cos + dy * sin;
+                let side = if signed < 0.0 { -1.0 } else { 1.0 };
+                // As a fraction of the frame; no narrower than a few
+                // percent, or every word stands alone.
+                let mut next = (signed.abs() / f64::from(width)).clamp(0.03, 2.0);
                 if snap {
                     next = (next * 20.0).round() / 20.0;
                 }
+                let reach = next * f64::from(width) / 2.0 * side;
+                let middle = (anchor.0 + reach * cos, anchor.1 + reach * sin);
+                let moved = (
+                    (offset.0 + (middle.0 - centre.0) / f64::from(width)).clamp(-3.0, 3.0),
+                    (offset.1 + (middle.1 - centre.1) / f64::from(height)).clamp(-3.0, 3.0),
+                );
                 self.echo_edit(clip, |clip| {
+                    let at = at_playhead(clip, playhead);
                     if let Some(text) = doc_view::title_mut(clip) {
                         text.max_width = next;
                     }
+                    write_number(clip, KeyProperty::OffsetX, moved.0, at);
+                    write_number(clip, KeyProperty::OffsetY, moved.1, at);
                 });
             }
             Gesture::TextHeight {

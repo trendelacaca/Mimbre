@@ -584,12 +584,17 @@ pub enum Gesture {
         centre: (f64, f64),
         /// The title's turn, to project the pointer onto its axis.
         rotation: f64,
+        /// Mimbre: the opposite side, in frame pixels, which stays put.
+        anchor: (f64, f64),
+        /// The clip's offset at the press, in frame fractions.
+        offset: (f64, f64),
     },
     /// The top or bottom grip on a title pulls the height of its box, on
     /// the same terms as [`Gesture::TextWidth`] pulls the width. Before
     /// this the two grips fell through to a stretch, and a caption pulled
     /// to fit came out with its glyphs squashed.
     /// https://github.com/jub0t/Concat/issues/119
+    #[allow(dead_code)]
     TextHeight {
         clip: String,
         centre: (f64, f64),

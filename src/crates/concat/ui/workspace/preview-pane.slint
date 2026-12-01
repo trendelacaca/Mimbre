@@ -236,7 +236,8 @@ component Grip inherits Rectangle {
     callback dragged(x: float, y: float, snap: bool);
     callback released();
 
-    property <length> size: root.turn ? 12px : 9px;
+    // Mimbre: bigger, so a corner or an edge is easy to take hold of.
+    property <length> size: root.turn ? 14px : 12px;
 
     x: root.at-x - self.width / 2;
     y: root.at-y - self.height / 2;
@@ -251,10 +252,10 @@ component Grip inherits Rectangle {
     touch := TouchArea {
         // A hair wider than the drawn grip, so it is easier to find than it
         // is to see.
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
+        x: -8px;
+        y: -8px;
+        width: parent.width + 16px;
+        height: parent.height + 16px;
         mouse-cursor: root.cursor;
 
         property <bool> live;
