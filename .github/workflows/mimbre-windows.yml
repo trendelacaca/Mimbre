@@ -110,6 +110,22 @@ jobs:
           key: ${{ matrix.target }}
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
 
+      # whisper's Vulkan backend builds a helper (vulkan-shaders-gen) as a
+      # nested CMake project. Under the Visual Studio generator that nested
+      # configure could not find a compiler ("No CMAKE_C_COMPILER could be
+      # found"), so the C/C++ side is built with Ninja inside the Visual
+      # Studio developer environment instead. /EHsc goes in by hand because
+      # under Ninja the cmake crate replaces CMake's default flags.
+      - name: Visual Studio developer environment
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+        with:
+          arch: x64
+      - name: Ninja for the C/C++ side
+        shell: pwsh
+        run: |
+          "CMAKE_GENERATOR=Ninja" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CXXFLAGS=-EHsc" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       # "release" (thin LTO) instead of upstream's "app" (fat LTO): the fat
       # pass needs ~20 GB of memory, more than a hosted runner has.
       - name: Build
