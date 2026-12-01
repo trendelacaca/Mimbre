@@ -124,7 +124,10 @@ jobs:
         shell: pwsh
         run: |
           "CMAKE_GENERATOR=Ninja" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "CXXFLAGS=-EHsc" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # -FS: many cl processes share one .pdb in CMake's compiler checks
+          # (fatal error C1041 otherwise).
+          "CFLAGS=-FS" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CXXFLAGS=-EHsc -FS" | Out-File -FilePath $env:GITHUB_ENV -Append
           # MSVC's cl everywhere, also in the nested project, which would
           # otherwise pick LLVM's clang from PATH.
           "CC=cl" | Out-File -FilePath $env:GITHUB_ENV -Append
