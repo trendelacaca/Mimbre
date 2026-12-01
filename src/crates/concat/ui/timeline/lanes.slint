@@ -5,7 +5,7 @@ import { Wave } from "../primitives/wave.slint";
 import { Theme } from "../theme/theme.slint";
 import { Fmt, Payload } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { ClipData, ClipKind, DropData, TimelineTool, TrackData } from "model.slint";
+import { ClipData, ClipKind, DropData, SnapGuide, TimelineTool, TrackData } from "model.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 
 // The lanes: the ruler, the banded track stack, the clips on it, the playhead
@@ -2080,6 +2080,19 @@ export component Lanes inherits Rectangle {
             height: root.height;
             background: Theme.accent;
             visible: self.x >= 0px && self.x <= root.width;
+        }
+
+        // ── Mimbre: the magnet's line ────────────────────────────────────
+        //
+        // Where a clip being moved, stretched or dropped has been caught,
+        // across every lane, while it is caught.
+        if SnapGuide.at >= 0 && root.at(SnapGuide.at) >= -2px
+            && root.at(SnapGuide.at) <= root.width: Rectangle {
+            x: root.at(SnapGuide.at) - 1px;
+            y: root.ruler-height;
+            width: 2px;
+            height: root.height - root.ruler-height;
+            background: Theme.accent;
         }
 
         // ── the playhead ─────────────────────────────────────────────────

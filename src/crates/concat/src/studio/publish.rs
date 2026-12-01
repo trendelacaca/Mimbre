@@ -44,6 +44,7 @@ impl Studio {
             }
         };
         let editor = app.global::<Editor>();
+        self.publish_snap_guide(app);
         editor.set_keys_undo(hint("undo").into());
         editor.set_keys_redo(hint("redo").into());
         editor.set_keys_split(hint("split").into());
@@ -215,7 +216,20 @@ impl Studio {
 
     /// The timeline and the readouts that follow it: what runs on every
     /// event of a scrub, a drag, a trim or a knob.
+    /// Mimbre: the magnet's line, only while something is being moved,
+    /// stretched or dropped.
+    fn publish_snap_guide(&self, app: &App) {
+        let live = matches!(self.gesture, Gesture::Move { .. } | Gesture::Trim { .. })
+            || self.drop.is_some();
+        if !live {
+            self.snap_guide.set(None);
+        }
+        app.global::<crate::ui::SnapGuide>()
+            .set_at(self.snap_guide.get().unwrap_or(-1.0));
+    }
+
     pub fn publish_lanes(&self, app: &App, models: &Models) {
+        self.publish_snap_guide(app);
         let editor = app.global::<Editor>();
         let beats = self.beats_shown();
         editor.set_beats_shown(beats.shown);

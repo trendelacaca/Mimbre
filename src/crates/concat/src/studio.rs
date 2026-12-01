@@ -1306,6 +1306,9 @@ pub struct Studio {
     #[allow(clippy::type_complexity)]
     pub title_blocks: HashMap<String, ((u32, u32), (i32, i32))>,
     pub drop: Option<DropPlan>,
+    /// Mimbre: where the last snap caught, in seconds, for the line the
+    /// lanes draw while a clip is moved, stretched or dropped.
+    pub snap_guide: std::cell::Cell<Option<f32>>,
     pub project_sheet: crate::panes::project::ProjectPane,
     pub captions: crate::panes::captions::CaptionsPane,
     pub speech: crate::panes::speech::SpeechPane,
@@ -3065,6 +3068,7 @@ impl Studio {
             last_commit: None,
             title_blocks: HashMap::new(),
             drop: None,
+            snap_guide: std::cell::Cell::new(None),
             project_sheet: crate::panes::project::ProjectPane::default(),
             captions: crate::panes::captions::CaptionsPane::default(),
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),

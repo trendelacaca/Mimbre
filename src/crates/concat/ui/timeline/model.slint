@@ -336,6 +336,13 @@ export struct BackdropData {
 /// A global, as Keyframes is, because three places ask the same questions
 /// of it - the Details panel for the timeline's, the Video panel for a
 /// clip's, and the phone - and none of them should be threaded to.
+/// Mimbre: where the magnet has caught what is being dragged, stretched
+/// or dropped, in seconds; below zero when nothing is caught. The lanes
+/// draw a line there.
+export global SnapGuide {
+    in-out property <float> at: -1;
+}
+
 export global Backdrop {
     /// The active timeline's background.
     in property <BackdropData> timeline;
