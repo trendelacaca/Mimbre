@@ -171,8 +171,12 @@ fn github_message(value: &serde_json::Value) -> String {
 }
 
 /// Asks GitHub for the releases; see [`releases_from_json`].
+///
+/// Mimbre: turned off. The releases listed there are Concat's, and
+/// installing one would put Concat in Mimbre's place.
 pub fn fetch_releases() -> Result<Vec<Release>, String> {
-    releases_from_json(&get_text(RELEASES_URL)?)
+    let _ = RELEASES_URL;
+    Err("Mimbre se actualiza descargando una versión nueva de Mimbre, no desde aquí.".into())
 }
 
 /// Where this build sits among the releases.

@@ -79,12 +79,12 @@ export global Dark {
     // separating a pane from the ground; without one the value step has to do
     // all of it, and a darker ladder leaves the panes reading as holes in the
     // window rather than as surfaces on it.
-    out property <color> panel: #212123;
-    out property <color> raised: #2b2b2e;
-    out property <color> well: #19191b;
-    out property <color> field: #323235;
-    out property <color> field-hover: #3b3b3e;
-    out property <color> field-active: #46464a;
+    out property <color> panel: #241433;
+    out property <color> raised: #2e1a40;
+    out property <color> well: #1d1027;
+    out property <color> field: #34204a;
+    out property <color> field-hover: #3e2656;
+    out property <color> field-active: #4d2c64;
 
     // the launch screen's own ladder — a deeper cut of the one above
     //
@@ -100,21 +100,21 @@ export global Dark {
     // reads: `launch-well` is sunken under the card, `launch-raised` is the
     // lift a hover gives, `launch-field` is a chip that is the answer. Only
     // the whole ladder has moved down.
-    out property <color> launch-page: #0e0e10;
-    out property <color> launch-panel: #161619;
-    out property <color> launch-well: #101013;
-    out property <color> launch-raised: #1e1e22;
-    out property <color> launch-field: #26262b;
-    out property <color> launch-field-active: #313138;
+    out property <color> launch-page: #120a19;
+    out property <color> launch-panel: #1a0f24;
+    out property <color> launch-well: #140b1c;
+    out property <color> launch-raised: #22132f;
+    out property <color> launch-field: #2a1838;
+    out property <color> launch-field-active: #34204a;
 
     // hairlines — white-alpha, so they hold on panel, well, and ground alike.
-    out property <color> line: #ffffff1a;         // rgb(255 255 255 / 0.1)
-    out property <color> line-strong: #ffffff33;  // rgb(255 255 255 / 0.2)
+    out property <color> line: #9a6cc22e;         // rgb(255 255 255 / 0.1)
+    out property <color> line-strong: #9a6cc252;  // rgb(255 255 255 / 0.2)
 
     // text
-    out property <color> fg: #f5f5f7;
-    out property <color> fg-muted: #a1a1a6;
-    out property <color> fg-dim: #6e6e73;
+    out property <color> fg: #f1e8f7;
+    out property <color> fg-muted: #a892b8;
+    out property <color> fg-dim: #6f5a80;
     // One step past `fg`, away from the ground: pure white here, pure black
     // on the light palette. For the one button whose fill *is* the ink —
     // the launch screen's Create — where hover has to mean more contrast
@@ -136,11 +136,11 @@ export global Dark {
     // The same order as `light.slint` and as `accent-names` in theme.slint,
     // which is where each one's name lives.
     out property <[Accent]> accents: [
-        { accent: #cbf53f, hover: #d9ff63, soft: #cbf53f33, on: #15220a },   // lime
+        { accent: #e08a3c, hover: #f0a25c, soft: #e08a3c33, on: #2a1208 },   // naranja (Mimbre)
         { accent: #5fb8ff, hover: #82c9ff, soft: #5fb8ff33, on: #061c33 },   // sky
-        { accent: #b394ff, hover: #c6b0ff, soft: #b394ff33, on: #1d0f3d },   // violet
+        { accent: #9a6cc2, hover: #b38ad6, soft: #9a6cc233, on: #1d0f3d },   // lila
         { accent: #ff6fa3, hover: #ff8fb8, soft: #ff6fa333, on: #38091c },   // rose
-        { accent: #ffb340, hover: #ffc46a, soft: #ffb34033, on: #2d1a00 },   // amber
+        { accent: #f2c98a, hover: #f7d9a8, soft: #f2c98a33, on: #2a1208 },   // ámbar
         { accent: #3fdcc4, hover: #6ae7d4, soft: #3fdcc433, on: #05261f },   // mint
     ];
     out property <color> green: #30d158;
@@ -176,16 +176,16 @@ export global Dark {
     // header strip of every clip and the ground of every card's badge, and
     // at full chroma a stack of eight tracks shouts. Darker, they still say
     // the kind and let the white ink on them read.
-    out property <color> kind-video: #3373d1;
-    out property <color> kind-video-well: #142238;
+    out property <color> kind-video: #9a6cc2;
+    out property <color> kind-video-well: #4d2c64;
     // Green, and a step off the lime accent so a selected sound clip still
     // reads as selected; the waveform below is a wash of this hue.
-    out property <color> kind-audio: #34c46f;
-    out property <color> kind-audio-well: #12301c;
-    out property <color> kind-image: #9f63d6;
-    out property <color> kind-image-well: #2a1e34;
-    out property <color> kind-text: #cf5a99;
-    out property <color> kind-text-well: #321c29;
+    out property <color> kind-audio: #6fc2a8;
+    out property <color> kind-audio-well: #1f4f45;
+    out property <color> kind-image: #8b80d8;
+    out property <color> kind-image-well: #3f3770;
+    out property <color> kind-text: #f2c98a;
+    out property <color> kind-text-well: #7a4a1e;
     // A filter layer is not a medium — nothing was imported to make one —
     // so it wears a hue none of the four media kinds has: an indigo, bluer
     // than the image kind's violet by enough to tell the two bars apart on
@@ -234,14 +234,14 @@ export global Dark {
     // still reads as a well cut into the pane, and a clip's own dark ground
     // now sits *on* something rather than floating in a hole. Both stay well
     // under `panel`, or the empty stretches would read as content.
-    out property <color> lane: #1a1a1c;
-    out property <color> lane-alt: #1e1e20;
+    out property <color> lane: #1a0e24;
+    out property <color> lane-alt: #170c20;
     // The ruler is its own surface, not the first row of the stack: a step
     // under the darker lane, so the strip carrying the timestamps reads as
     // the floor of the pane and the banding starts below it. It followed
     // `raised` before, which put it above the panel and made it the brightest
     // thing in the pane — the opposite of what a ruler should be.
-    out property <color> ruler: #171719;
+    out property <color> ruler: #1d1027;
     /// The vertical rules. 6% white was set against a lane that was still a
     /// dark grey, and all but vanished when the lanes went black — a grid that
     /// costs elements and reads as nothing. 14% clears both of the tones the
@@ -252,7 +252,7 @@ export global Dark {
     // a read of the accent, so a change of accent leaves the playhead where the
     // eye learnt to find it. Settings > Appearance can put any colour in its
     // place (theme.slint, `playhead-custom`).
-    out property <color> playhead: #cbf53f;
+    out property <color> playhead: #e08a3c;
     // Drawn on the audio clip's own dark ground, so it is a light wash of the
     // kind's hue rather than the vivid mark itself.
     out property <color> wave: #a7f0c2b3;      // 0.7 alpha
@@ -304,7 +304,7 @@ export global Dark {
     // A sample of something meant for footage - a title look on a card -
     // sits on a dark ground so a white title reads, but a grey one rather
     // than the stage's black, so the card is a card and not a hole.
-    out property <color> sample-ground: #37373a;
+    out property <color> sample-ground: #2e1a40;
 
     // The sheet that covers the window behind a dialog. Dark rather than
     // tinted: it has to work over the whole editor, and any hue in it would
@@ -329,6 +329,6 @@ export global Dark {
 
     // window ground the panes float on — a shade under the darkest panel so
     // the gutters read as gaps and not as seams
-    out property <color> page: #151517;
-    out property <color> page-fg-muted: #a1a1a6;
+    out property <color> page: #160c1e;
+    out property <color> page-fg-muted: #a892b8;
 }
