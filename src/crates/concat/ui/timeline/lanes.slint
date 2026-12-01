@@ -146,6 +146,8 @@ component Ramps inherits Rectangle {
 // ── one clip ─────────────────────────────────────────────────────────────────
 
 component Clip inherits Rectangle {
+    /// Mimbre: a drag with the wheel held moves the view, by this much.
+    callback panned(dx: length, dy: length);
     in property <ClipData> item;
     in property <length> px-per-second;
     in property <length> viewport-width: 1920px;
@@ -628,6 +630,13 @@ component Clip inherits Rectangle {
                 }
                 return;
             }
+            // Mimbre: the wheel held down drags the view, not the clip.
+            if (event.button == PointerEventButton.middle) {
+                self.mid = event.kind == PointerEventKind.down;
+                self.mid-x = self.absolute-position.x + self.mouse-x;
+                self.mid-y = self.absolute-position.y + self.mouse-y;
+                return;
+            }
             if (event.kind == PointerEventKind.down
                 && event.button == PointerEventButton.left) {
                 // The split tool cuts where the press lands and starts no
@@ -661,6 +670,14 @@ component Clip inherits Rectangle {
         }
 
         moved => {
+            if (self.mid) {
+                let ax = self.absolute-position.x + self.mouse-x;
+                let ay = self.absolute-position.y + self.mouse-y;
+                root.panned(ax - self.mid-x, ay - self.mid-y);
+                self.mid-x = ax;
+                self.mid-y = ay;
+                return;
+            }
             // Past a few pixels it is a drag, not a click, and the playhead
             // stays where it was. Short of them it is nothing at all: a
             // hand that shook on a click reported a move of a pixel or two,
@@ -683,6 +700,9 @@ component Clip inherits Rectangle {
         property <length> origin-y;
         property <bool> travelled;
         property <bool> on-edge;
+        property <bool> mid;
+        property <length> mid-x;
+        property <length> mid-y;
     }
 
     // ── the volume line ───────────────────────────────────────────────────
@@ -1356,6 +1376,18 @@ export component Lanes inherits Rectangle {
         from-y: length, to-y: length, additive: bool);
     callback scrolled(seconds: float);
     callback track-scrolled(pixels: length);
+    /// Mimbre: the view dragged by the wheel held down: time follows the
+    /// pointer across, the lanes up and down.
+    function pan-by(dx: length, dy: length) {
+        if (dx != 0px) {
+            root.scrolled(Math.max(0, root.scroll-left - dx / root.px-per-second));
+        }
+        if (dy != 0px) {
+            // A grab: the lanes follow the pointer, as a wheel turned
+            // up moves them down.
+            root.track-scrolled(-dy);
+        }
+    }
     callback zoomed(factor: float, anchor-seconds: float);
 
     /// A drag from the library is over the lanes at this moment and this
@@ -1575,7 +1607,18 @@ export component Lanes inherits Rectangle {
             property <length> to-x;
             property <length> to-y;
 
+            property <bool> mid;
+            property <length> mid-x;
+            property <length> mid-y;
+
             pointer-event(event) => {
+                // Mimbre: the wheel held down drags the view, as in Filmora.
+                if (event.button == PointerEventButton.middle) {
+                    self.mid = event.kind == PointerEventKind.down;
+                    self.mid-x = self.mouse-x;
+                    self.mid-y = self.mouse-y;
+                    return;
+                }
                 if (event.kind == PointerEventKind.down) {
                     root.floor-pressed();
                     self.additive = event.modifiers.shift;
@@ -1610,6 +1653,12 @@ export component Lanes inherits Rectangle {
             }
 
             moved => {
+                if (self.mid) {
+                    root.pan-by(self.mouse-x - self.mid-x, self.mouse-y - self.mid-y);
+                    self.mid-x = self.mouse-x;
+                    self.mid-y = self.mouse-y;
+                    return;
+                }
                 self.to-x = self.mouse-x;
                 self.to-y = self.mouse-y;
             }
@@ -1624,6 +1673,7 @@ export component Lanes inherits Rectangle {
 
         // ── the clips ────────────────────────────────────────────────────
         for entry in root.clips: Clip {
+            panned(dx, dy) => { root.pan-by(dx, dy); }
             x: root.at(entry.start);
             // Both from the lane it sits on, so a clip follows its row's
             // height without a second copy of it to keep in step.

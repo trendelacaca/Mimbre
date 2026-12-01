@@ -46,6 +46,7 @@ import {
 import { ProjectDialog, ProjectSheetData } from "dialogs/project.slint";
 import { CropDialog, CropSheet } from "dialogs/crop.slint";
 import { PasteDialog, PasteLook } from "dialogs/paste.slint";
+import { MyLooksDialog, MyLooks, MyLookRow } from "dialogs/my-looks.slint";
 import {
     RelinkDialog,
     RelinkData,
@@ -117,6 +118,8 @@ import { SpeedRamp } from "inspector/speed-ramp.slint";
 export {
     CropSheet,
     PasteLook,
+    MyLooks,
+    MyLookRow,
     Curves,
     Fmt,
     Focus,
@@ -237,7 +240,7 @@ export component App inherits Window {
         }
     }
     property <bool> sheet-open: root.export.open || root.settings.open
-        || root.project-sheet.open || CropSheet.open || PasteLook.open || root.captions.open || Speech.data.open
+        || root.project-sheet.open || CropSheet.open || PasteLook.open || MyLooks.open || root.captions.open || Speech.data.open
         || root.start.composing || root.new-voice.open;
     changed sheet-open => {
         if (!root.sheet-open) {
@@ -288,6 +291,7 @@ export component App inherits Window {
     callback start-open();
     /// Make a project of a CapCut draft (#477).
     callback start-import-capcut();
+    callback start-import-edv();
     callback start-open-recent(path: string);
     callback start-forget-recent(path: string);
     callback start-reveal-recent(path: string);
@@ -323,7 +327,7 @@ export component App inherits Window {
     /// A sheet is up. The strip keeps the window's buttons and its drag
     /// then, and nothing that acts on what the sheet covers.
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
-        || root.project-sheet.open || CropSheet.open || PasteLook.open || root.new-voice.open || root.relink.open
+        || root.project-sheet.open || CropSheet.open || PasteLook.open || MyLooks.open || root.new-voice.open || root.relink.open
         || root.confirm.open;
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
@@ -648,6 +652,7 @@ export component App inherits Window {
                 if (root.project-sheet.open) { root.project-closed(); return accept; }
                 if (CropSheet.open) { CropSheet.closed(); return accept; }
                 if (PasteLook.open) { PasteLook.closed(); return accept; }
+                if (MyLooks.open) { MyLooks.closed(); return accept; }
                 if (root.settings.open) { root.settings-closed(); return accept; }
                 if (root.export.open) {
                     if (root.export.phase != ExportPhase.running) { root.export-closed(); }
@@ -766,6 +771,7 @@ export component App inherits Window {
                 compose => { root.start-compose(); }
                 open => { root.start-open(); }
                 import-capcut => { root.start-import-capcut(); }
+                import-edv => { root.start-import-edv(); }
                 open-settings => { root.open-settings(); }
                 open-recent(path) => { root.start-open-recent(path); }
                 forget-recent(path) => { root.start-forget-recent(path); }
@@ -1040,6 +1046,19 @@ export component App inherits Window {
         color-space-changed(index) => { root.project-color-space-changed(index); }
         canvas-changed(value) => { root.project-canvas-changed(value); }
         apply => { root.project-apply(); }
+    }
+
+    // Mimbre: Mis efectos.
+    MyLooksDialog {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
     }
 
     // Mimbre: Pegar efectos, when the tray asks what to paste.

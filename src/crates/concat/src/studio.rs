@@ -67,6 +67,8 @@ mod beats;
 mod consolidate;
 mod crop;
 mod look;
+mod my_looks;
+mod punch;
 use consolidate::MergeJob;
 mod masking;
 mod masks;
@@ -511,6 +513,9 @@ pub enum Gesture {
         lanes: Vec<f32>,
         /// The pointer has left the dead zone around the press.
         started: bool,
+        /// Mimbre: dragged past the top lane (false) or under the bottom
+        /// one (true): the clips land on a lane made for them there.
+        new_lane: Option<bool>,
     },
     Trim {
         clip: String,
@@ -1126,6 +1131,8 @@ pub struct Studio {
     pub copied_look: Option<(Kind, Item)>,
     /// The clips Pegar efectos's sheet was opened for.
     pub paste_targets: Vec<String>,
+    /// Mimbre: the clip Mis efectos was opened on.
+    pub my_looks_target: Option<String>,
     /// Mimbre: the frame's width per pixel of the stage, as of the last
     /// press: how wide a grip's reach is, measured on the frame.
     pub stage_unit: f64,
@@ -2999,6 +3006,7 @@ impl Studio {
             clipboard: Vec::new(),
             copied_look: None,
             paste_targets: Vec::new(),
+            my_looks_target: None,
             stage_unit: 1.0 / 600.0,
             monitor: crate::panes::monitor::MonitorPane::default(),
             export: Default::default(),

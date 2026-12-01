@@ -48,6 +48,8 @@ pub enum StartMsg {
     OpenChosen(PathBuf),
     /// Make a project of a CapCut draft, picked from CapCut's drafts.
     ImportCapcut,
+    /// Mimbre: open a project of the old editor (`.edv`), picked from disk.
+    ImportEdv,
     OpenRecent(String),
     ForgetRecent(String),
     /// Show a project's folder in the file manager.
@@ -305,6 +307,18 @@ impl StartPane {
                     },
                 );
             }
+            StartMsg::ImportEdv => {
+                let title = t("start.importEdv");
+                crate::host::after_dialog(
+                    move || {
+                        platform::pick_files(&title, Some(("Mimbre (.edv)", &["edv"])))
+                            .and_then(|files| files.into_iter().next())
+                    },
+                    |studio, _, _, file| {
+                        studio.handle(crate::panes::Msg::Start(StartMsg::OpenChosen(file)));
+                    },
+                );
+            }
             // Both of the grid's verbs report through the toast, as Open
             // does: the sheet is down while a card is pressed, and a notice
             // inside it would go unseen.
@@ -370,10 +384,11 @@ impl StartPane {
         if self.busy {
             return;
         }
-        if let Some(folder) = paths
-            .iter()
-            .find(|path| projects::is_project(path) || concat_host::capcut::is_draft(path))
-        {
+        if let Some(folder) = paths.iter().find(|path| {
+            projects::is_project(path)
+                || concat_host::capcut::is_draft(path)
+                || concat_host::edv::is_edv(path)
+        }) {
             self.dropped.clear();
             self.composing = false;
             Self::open_chosen(folder, &self.location, studio);
@@ -470,6 +485,10 @@ impl StartPane {
     /// project goes - and the draft itself is left as it was (#477).
     fn open_chosen(folder: &Path, location: &str, studio: &mut Studio) {
         let path = folder.to_string_lossy().into_owned();
+        if concat_host::edv::is_edv(folder) {
+            Self::import_edv(folder, studio);
+            return;
+        }
         if !projects::is_project(folder) && concat_host::capcut::is_draft(folder) {
             Self::import_capcut(folder, location, studio);
             return;
@@ -507,6 +526,29 @@ impl StartPane {
                     folder.display()
                 );
                 studio.notify(&tf("start.capcutImportFailed", &[&error]), true);
+            }
+        }
+    }
+
+    /// Mimbre: makes a project of the `.edv` at `file`, beside it, and
+    /// opens it.
+    fn import_edv(file: &Path, studio: &mut Studio) {
+        match concat_host::edv::import(file) {
+            Ok(import) => {
+                if let Err(error) = studio.open_project(import.project) {
+                    studio.notify(&error, true);
+                    return;
+                }
+                let said = if import.notes.is_empty() {
+                    t("start.edvImported")
+                } else {
+                    tf("start.edvImportedSome", &[&import.notes.len()])
+                };
+                studio.notify(&said, false);
+            }
+            Err(error) => {
+                log::error!("project: opening {} failed: {error}", file.display());
+                studio.notify(&tf("start.edvImportFailed", &[&error]), true);
             }
         }
     }

@@ -100,6 +100,12 @@ pub(super) fn laid(source: &Item, target: &Item, picked: &[bool; PARTS]) -> Item
     after
 }
 
+/// Whether a look off a clip of kind `from` has anything for one of `to`.
+pub(super) fn parts_meet(from: Kind, to: Kind) -> bool {
+    let (a, b) = (parts_of(from), parts_of(to));
+    (0..PARTS).any(|part| a[part] && b[part])
+}
+
 impl Studio {
     /// Copiar efectos: the clip's look held for Pegar efectos.
     pub fn copy_look(&mut self, id: &str) {
@@ -113,10 +119,9 @@ impl Studio {
 
     /// Whether Pegar efectos has anything for a clip of this kind.
     pub fn look_fits(&self, kind: Kind) -> bool {
-        self.copied_look.as_ref().is_some_and(|(from, _)| {
-            let (a, b) = (parts_of(*from), parts_of(kind));
-            (0..PARTS).any(|part| a[part] && b[part])
-        })
+        self.copied_look
+            .as_ref()
+            .is_some_and(|(from, _)| parts_meet(*from, kind))
     }
 
     /// Pegar efectos on the clip right-clicked, or on the selection when

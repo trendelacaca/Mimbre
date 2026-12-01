@@ -40,6 +40,7 @@ impl Studio {
             "delete-right" => self.delete_to_playhead(PlayheadSide::Right),
             "select-all" => self.select_all(),
             "select-same-kind" => self.select_same_kind(None),
+            "punch-in" => self.punch_in(None),
             // The phone's way out of the clip tools: nothing selected, the
             // way a press on an empty lane leaves it.
             "deselect" => {
@@ -169,7 +170,16 @@ impl Studio {
             "duplicate" => self.duplicate_selected(),
             "select-same-kind" => self.select_same_kind(Some(id)),
             "copy-effects" => self.copy_look(id),
+            "punch-in" => self.punch_in(Some(id)),
             "paste-effects" => self.paste_look(id),
+            "my-looks" => {
+                self.my_looks_target = Some(id.to_owned());
+                let _ = slint::invoke_from_event_loop(|| {
+                    crate::host::Shell::with(|shell, app| {
+                        shell.studio.borrow_mut().show_my_looks(&app);
+                    });
+                });
+            }
             // Mimbre: on the clip right-clicked, once this turn is over:
             // the sheet's opening needs the window.
             "crop" | "camera-top" => {

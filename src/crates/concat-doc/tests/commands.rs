@@ -2341,3 +2341,36 @@ fn labels_are_plain_words() {
         "Split clip"
     );
 }
+
+/// Mimbre: a still stretches as far as it is pulled, from either end: a
+/// watermark laid over a whole video.
+#[test]
+fn a_still_stretches_without_limit() {
+    let mut h = project();
+    let a = add_media(&mut h, still("logo.png"));
+    let one = clip_at(&mut h, a, 20.0);
+    let before = item(&h, one).len;
+    exec(
+        &mut h,
+        Command::TrimClip {
+            item: one,
+            edge: Edge::Head,
+            delta: dur(-20.0),
+            ripple: false,
+        },
+    );
+    assert_eq!(item(&h, one).start, secs(0.0));
+    exec(
+        &mut h,
+        Command::TrimClip {
+            item: one,
+            edge: Edge::Tail,
+            delta: dur(100.0),
+            ripple: false,
+        },
+    );
+    assert_eq!(
+        item(&h, one).len.get(),
+        before.get() + len(20.0).get() + len(100.0).get()
+    );
+}

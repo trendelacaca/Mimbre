@@ -436,6 +436,20 @@ fn parse_key<I: TypedId>(key: &str) -> Result<RawId, IdError> {
 
 // --- Reading ---------------------------------------------------------------------
 
+/// Mimbre: one item alone, spelled as a project spells it - what Mis
+/// efectos keeps a look as, to lay on clips of any project later.
+pub fn write_item(item: &Item) -> String {
+    let mut out = Out::new(512);
+    item.put(&mut out);
+    out.text
+}
+
+/// The item [`write_item`] wrote; `None` for text that is not one.
+pub fn read_item(text: &str) -> Option<Item> {
+    let node = json::parse(text).ok()?;
+    Item::get(&node, &mut Cx::new()).ok()
+}
+
 /// Reads a document from its file.
 ///
 /// Never panics, whatever it is given. What it cannot open at all is

@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Mimbre
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Button, Field, Modal } from "../primitives/modal.slint";
+
+// Mimbre: Mis efectos. A clip's look - its size and place, crop, effects,
+// entry and exit, speed, volume, a title's style - kept under a name, for
+// every project: saved from the clip right-clicked, laid on it (or on the
+// selection) with Aplicar. Rust keeps the list (see studio/my_looks.rs).
+
+export struct MyLookRow {
+    name: string,
+    /// What kind of clip it was taken from: Video, Texto...
+    kind: string,
+    /// Whether it means anything for the clip the sheet was opened on.
+    fits: bool,
+}
+
+export global MyLooks {
+    in property <bool> open;
+    in property <[MyLookRow]> rows;
+    /// The name typed for the look about to be saved.
+    in-out property <string> name;
+    /// A clip is there to save from.
+    in property <bool> can-save;
+
+    callback save();
+    callback apply(index: int);
+    callback remove(index: int);
+    callback closed();
+}
+
+export component MyLooksDialog inherits Modal {
+    open: MyLooks.open;
+    title: I18n.t("myLooks.title");
+    glyph: Glyph.sparkle;
+    surface-width: 440px;
+
+    closed => { MyLooks.closed(); }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Field {
+                value: MyLooks.name;
+                placeholder: I18n.t("myLooks.namePlaceholder");
+                max-length: 40;
+                edited(text) => { MyLooks.name = text; }
+            }
+            Button {
+                label: I18n.t("myLooks.save");
+                glyph: Glyph.plus;
+                primary: true;
+                enabled: MyLooks.can-save && MyLooks.name != "";
+                clicked => { MyLooks.save(); }
+            }
+        }
+
+        if MyLooks.rows.length == 0: Text {
+            text: I18n.t("myLooks.empty");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        for row[index] in MyLooks.rows: Rectangle {
+            height: 34px;
+            border-radius: Theme.r-sm;
+            background: Theme.field;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 6px;
+                spacing: 8px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Icon { glyph: Glyph.sparkle; size: 13px; tint: Theme.accent; }
+                }
+                Text {
+                    text: row.name;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Text {
+                    text: row.kind;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        label: I18n.t("common.apply");
+                        enabled: row.fits;
+                        clicked => { MyLooks.apply(index); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        glyph: Glyph.trash;
+                        ghost: true;
+                        square: true;
+                        clicked => { MyLooks.remove(index); }
+                    }
+                }
+            }
+        }
+    }
+}

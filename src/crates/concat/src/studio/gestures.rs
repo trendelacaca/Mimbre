@@ -113,6 +113,7 @@ impl Studio {
             origins,
             lanes: self.lane_heights(),
             started: false,
+            new_lane: None,
         };
     }
 
@@ -136,6 +137,7 @@ impl Studio {
             }
             *started = true;
         }
+        let mut wants_lane = None;
         match &gesture {
             Gesture::Move {
                 primary,
@@ -189,8 +191,39 @@ impl Studio {
                     })
                     .collect();
                 let ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
-                let command =
-                    doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids);
+                // Mimbre: past the top lane, or under the bottom one, the
+                // clips get a lane of their own there - a watermark goes
+                // over everything, whatever is under it.
+                let y = row_top(lanes, anchor.row) + pixels;
+                let total: f32 = lanes.iter().sum();
+                let one_lane = before.iter().all(|(_, item)| item.lane == before[0].1.lane);
+                let (first, last) = (
+                    lanes.first().copied().unwrap_or(40.0),
+                    lanes.last().copied().unwrap_or(40.0),
+                );
+                wants_lane = if !one_lane || before.is_empty() {
+                    None
+                } else if y < -0.45 * first {
+                    Some(false)
+                } else if y > total - 0.4 * last {
+                    Some(true)
+                } else {
+                    None
+                };
+                let command = match wants_lane {
+                    Some(bottom) => Command::MoveClipsToNewTrack {
+                        moves: moves
+                            .into_iter()
+                            .map(|wanted| ClipMove {
+                                lane: None,
+                                ..wanted
+                            })
+                            .collect(),
+                        bottom,
+                    },
+                    None => Command::MoveClips { moves },
+                };
+                let command = doc_view::sweep_strays(&self.document, command, &ids);
                 // The echo shows where the clips will land by the
                 // document's own rule, or back where they started when it
                 // would refuse the move.
@@ -278,6 +311,9 @@ impl Studio {
             | Gesture::StageMask { .. }
             | Gesture::Paint { .. } => {}
         }
+        if let Gesture::Move { new_lane, .. } = &mut gesture {
+            *new_lane = wants_lane;
+        }
         self.gesture = gesture;
     }
 
@@ -288,7 +324,9 @@ impl Studio {
             return;
         };
         match gesture {
-            Gesture::Move { origins, .. } => {
+            Gesture::Move {
+                origins, new_lane, ..
+            } => {
                 let moves: Vec<ClipMove> = origins
                     .iter()
                     .filter_map(|origin| {
@@ -306,7 +344,22 @@ impl Studio {
                 // their own places is still an undo step and still a pass
                 // through the rules, which can put a clip elsewhere.
                 // https://github.com/jub0t/Concat/issues/247
-                if moved_any(&moves, |id| doc_view::item(self.committed(), id)) {
+                if let Some(bottom) = new_lane {
+                    let ids: Vec<ItemId> = moves.iter().map(|wanted| wanted.item).collect();
+                    let moves = moves
+                        .into_iter()
+                        .map(|wanted| ClipMove {
+                            lane: None,
+                            ..wanted
+                        })
+                        .collect();
+                    let command = doc_view::sweep_strays(
+                        &self.document,
+                        Command::MoveClipsToNewTrack { moves, bottom },
+                        &ids,
+                    );
+                    self.apply(command);
+                } else if moved_any(&moves, |id| doc_view::item(self.committed(), id)) {
                     let ids: Vec<ItemId> = moves.iter().map(|wanted| wanted.item).collect();
                     let command =
                         doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids);

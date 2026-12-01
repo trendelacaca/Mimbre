@@ -970,6 +970,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_start_import_capcut(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::ImportCapcut));
     }));
+    app.on_start_import_edv(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::ImportEdv));
+    }));
     app.on_start_open_recent(on_window!(|state, path: SharedString| {
         state.handle(Msg::Start(StartMsg::OpenRecent(path.to_string())));
     }));
@@ -1740,6 +1743,33 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         crop.on_apply(with_app(|studio, app| studio.apply_crop(app)));
         crop.on_closed(with_app(|studio, app| studio.close_crop(app)));
         crop.on_camera_top(with_app(|studio, app| studio.camera_top(app)));
+    }
+    // ── Mimbre: Mis efectos ──
+    {
+        use crate::ui::MyLooks;
+        let looks = app.global::<MyLooks>();
+        let with_app = |body: fn(&mut Studio, &App)| {
+            move || {
+                Shell::with(|shell, app| {
+                    body(&mut shell.studio.borrow_mut(), &app);
+                    shell.studio.borrow().publish(&app, &shell.models);
+                });
+            }
+        };
+        looks.on_save(with_app(|studio, app| studio.save_my_look(app)));
+        looks.on_closed(with_app(|studio, app| studio.close_my_looks(app)));
+        looks.on_apply(|index| {
+            Shell::with(|shell, app| {
+                shell.studio.borrow_mut().apply_my_look(&app, index);
+                shell.studio.borrow().publish(&app, &shell.models);
+            });
+        });
+        looks.on_remove(|index| {
+            Shell::with(|shell, app| {
+                shell.studio.borrow_mut().remove_my_look(&app, index);
+                shell.studio.borrow().publish(&app, &shell.models);
+            });
+        });
     }
     // ── Mimbre: Pegar efectos ──
     {

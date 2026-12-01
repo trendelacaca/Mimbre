@@ -2201,6 +2201,14 @@ impl Studio {
                 "",
                 !locked && self.look_fits(kind),
             ),
+            action(
+                "punch-in",
+                t("punch.title"),
+                Glyph::Sparkle,
+                &keymap::label(&self.prefs, "punch-in"),
+                straddled && !locked && kind.is_visual(),
+            ),
+            action("my-looks", t("myLooks.menu"), Glyph::Sparkle, "", !locked),
             rule(),
             action(
                 "split",
