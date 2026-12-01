@@ -266,6 +266,13 @@ impl Studio {
         // press on the floor, which clears it, is the commonest way out of
         // a title's text field.
         self.flush_commit();
+        // Mimbre: a press near a selected picture's corner or edge takes
+        // that grip, even where the grip itself is off the stage or under
+        // the pointer's slip - a corner pressed is a corner meant.
+        if !additive && let Some((id, grip)) = self.edge_grip(x, y) {
+            self.stage_grip_pressed(&id, grip, x as f32, y as f32);
+            return;
+        }
         let Some(id) = self.stage_hit(x, y) else {
             if !additive {
                 self.selection.clear();
@@ -313,6 +320,91 @@ impl Studio {
             origins,
             from: (x, y),
         };
+    }
+
+    /// Mimbre: the grip of a selected picture whose reach the frame point
+    /// `(x, y)` is in: a corner within about 26 stage pixels of it, an
+    /// edge within 9 of it towards its middle. Where the picture runs
+    /// off the frame, its corners and edges are taken where the frame
+    /// cuts it, so the picture can still be held by the corner that shows.
+    fn edge_grip(&self, x: f64, y: f64) -> Option<(String, i32)> {
+        let (width, height) = self.output_size();
+        let (width, height) = (f64::from(width), f64::from(height));
+        // Output pixels per stage pixel.
+        let px = (self.stage_unit * width).max(1e-3);
+        let (corner, edge) = (26.0 * px, 9.0 * px);
+        let (pointer_x, pointer_y) = (x * width, y * height);
+        let selected: Vec<(String, Item)> = self
+            .stage_clips()
+            .into_iter()
+            .filter(|(id, clip)| {
+                self.selection.iter().any(|held| held == id) && !self.lane_locked(clip.lane)
+            })
+            .map(|(id, clip)| (id, clip.clone()))
+            .collect();
+        // The picture on top first, as the stage draws them.
+        for (id, clip) in selected.into_iter().rev() {
+            let footprint = self.footprint(&clip);
+            let (cx, cy) = (footprint.cx * width, footprint.cy * height);
+            let (hw, hh) = (footprint.w * width / 2.0, footprint.h * height / 2.0);
+            let (sin, cos) = footprint.rotation.to_radians().sin_cos();
+            let (dx, dy) = (pointer_x - cx, pointer_y - cy);
+            let (lx, ly) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+            // The box's sides in its own frame; unturned, cut to the frame.
+            let (mut left, mut right, mut top, mut bottom) = (-hw, hw, -hh, hh);
+            if (footprint.rotation % 360.0).abs() < 0.5 {
+                left = left.max(-cx);
+                right = right.min(width - cx);
+                top = top.max(-cy);
+                bottom = bottom.min(height - cy);
+            }
+            // On a small picture the reach shrinks, so its middle third
+            // still moves it.
+            let (reach_x, reach_y) = (
+                corner.min((right - left) / 3.0),
+                corner.min((bottom - top) / 3.0),
+            );
+            let (edge_x, edge_y) = (
+                edge.min((right - left) / 6.0),
+                edge.min((bottom - top) / 6.0),
+            );
+            let inside = lx > left - edge_x
+                && lx < right + edge_x
+                && ly > top - edge_y
+                && ly < bottom + edge_y;
+            if !inside {
+                continue;
+            }
+            let near_left = lx - left < reach_x;
+            let near_right = right - lx < reach_x;
+            let near_top = ly - top < reach_y;
+            let near_bottom = bottom - ly < reach_y;
+            let grip = match (near_left, near_right, near_top, near_bottom) {
+                (true, _, true, _) => Some(0),
+                (_, true, true, _) => Some(1),
+                (_, true, _, true) => Some(2),
+                (true, _, _, true) => Some(3),
+                _ => {
+                    // An edge, along its middle stretch only: a press by
+                    // an edge near a corner is the corner's above.
+                    if ly - top < edge_y {
+                        Some(5)
+                    } else if right - lx < edge_x {
+                        Some(6)
+                    } else if bottom - ly < edge_y {
+                        Some(7)
+                    } else if lx - left < edge_x {
+                        Some(8)
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(grip) = grip {
+                return Some((id, grip));
+            }
+        }
+        None
     }
 
     /// Where a picture's bounds pull to on one axis. Every candidate is a
@@ -436,14 +528,26 @@ impl Studio {
             let figure = doc_view::shape(&clip)
                 .filter(|shape| !doc_view::is_line(&shape.kind) || across)
                 .map(doc_view::figure_box);
+            // Mimbre: the opposite edge, where the box has it, whichever
+            // point along the held edge the press landed on.
+            let reach = if across {
+                footprint.w * f64::from(width) / 2.0
+            } else {
+                footprint.h * f64::from(height) / 2.0
+            };
+            let far = if grip == 6 || grip == 7 {
+                -reach
+            } else {
+                reach
+            };
+            let from = ((along - far).abs() / 2.0).max(1.0);
             Gesture::StageStretch {
                 clip: id.to_owned(),
                 across,
-                // The opposite edge: back across the centre along the axis.
                 anchor: if across {
-                    (centre.0 - along * cos, centre.1 - along * sin)
+                    (centre.0 + far * cos, centre.1 + far * sin)
                 } else {
-                    (centre.0 + along * sin, centre.1 - along * cos)
+                    (centre.0 - far * sin, centre.1 + far * cos)
                 },
                 offset: (
                     shown_at(&clip, KeyProperty::OffsetX, at),
@@ -457,11 +561,30 @@ impl Studio {
                     (None, false) => shown_at(&clip, KeyProperty::StretchY, at),
                 },
                 centre,
-                from: along.abs().max(1.0),
+                from,
                 rotation,
             }
         } else {
             {
+                // The corner across from grip 0 top-left, 1 top-right, 2
+                // bottom-right, 3 bottom-left, in the box's own frame and
+                // turned onto the frame.
+                let (hw, hh) = (
+                    footprint.w * f64::from(width) / 2.0,
+                    footprint.h * f64::from(height) / 2.0,
+                );
+                let (sx, sy) = match grip {
+                    0 => (1.0, 1.0),
+                    1 => (-1.0, 1.0),
+                    2 => (-1.0, -1.0),
+                    _ => (1.0, -1.0),
+                };
+                let (lx, ly) = (sx * hw, sy * hh);
+                let (sin, cos) = footprint.rotation.to_radians().sin_cos();
+                let anchor = (
+                    centre.0 + lx * cos - ly * sin,
+                    centre.1 + lx * sin + ly * cos,
+                );
                 let offset = (
                     shown_at(&clip, KeyProperty::OffsetX, at),
                     shown_at(&clip, KeyProperty::OffsetY, at),
@@ -472,9 +595,12 @@ impl Studio {
                     centre,
                     // Mimbre: the corner across the centre from the one
                     // pressed, which holds still; the distance is measured
-                    // from it, so the grabbed corner follows the pointer.
-                    anchor: (centre.0 - dx, centre.1 - dy),
-                    from: (2.0 * dx.hypot(dy)).max(1.0),
+                    // from it, so the grabbed corner follows the pointer
+                    // wherever on the corner the press landed.
+                    anchor,
+                    from: (dx + centre.0 - anchor.0)
+                        .hypot(dy + centre.1 - anchor.1)
+                        .max(1.0),
                     half,
                     offset,
                     lead: (footprint.cx - 0.5 - offset.0, footprint.cy - 0.5 - offset.1),

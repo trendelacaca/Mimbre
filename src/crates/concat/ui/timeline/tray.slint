@@ -8,6 +8,7 @@ import { IconButton } from "../primitives/panel.slint";
 import { LevelMeter } from "../primitives/level-meter.slint";
 import { TimelineTool } from "model.slint";
 import { Editor } from "../editor.slint";
+import { PasteLook } from "../dialogs/paste.slint";
 
 // The timeline's tool tray.
 //
@@ -228,7 +229,7 @@ export component TimelineTray inherits Rectangle {
     /// aside (it always stays): undo 1, redo 2; split 3, the razor 4,
     /// merge 5; delete left 6, right 7, the selection 8; the picture
     /// verbs 9; the hand 10, trim-follow 11; snap 12, the playhead's snap
-    /// 13, magnetic 14, linkage 15; captions 16, speech 17, voiceover 18;
+    /// 13, magnetic 14, linkage 15 (and Mimbre's choose-what-to-paste beside it, 30px more); captions 16, speech 17, voiceover 18;
     /// the preview axis 19; fit 20, zoom out 21, zoom in 22; the meters 23.
     ///
     /// `need[k]` is the width buttons 1 to k take, worked out from the
@@ -237,14 +238,14 @@ export component TimelineTray inherits Rectangle {
     /// and 23), the Add button 26, the stretch 0, the More button 26 while
     /// anything is in it, 4px between every two children and 8px at each
     /// end. A button added to the row adds a column here.
-    property <[length]> need: [76px, 119px, 149px, 192px, 222px, 252px, 295px,
-        325px, 355px, 414px, 457px, 487px, 530px, 560px, 590px, 620px, 663px,
-        693px, 723px, 769px, 812px, 842px, 872px, 885px];
+    property <[length]> need: [76px, 119px, 149px, 192px, 222px, 252px, 295px, 325px,
+        355px, 414px, 457px, 487px, 530px, 560px, 590px, 650px,
+        693px, 723px, 753px, 799px, 842px, 872px, 902px, 915px];
     /// The More menu's height with k buttons on the bar: 12px of padding,
     /// a 26px row for each button off it (the preview axis has two: the
     /// switch and its options), and a 9px rule between groups.
-    property <[length]> more-heights: [717px, 691px, 656px, 630px, 604px, 569px,
-        543px, 517px, 482px, 447px, 421px, 386px, 360px, 334px, 308px, 273px,
+    property <[length]> more-heights: [743px, 717px, 682px, 656px, 630px, 595px, 569px, 543px,
+        508px, 473px, 447px, 412px, 386px, 360px, 334px, 273px,
         247px, 221px, 186px, 125px, 99px, 73px, 38px, 0px];
 
     /// Whether buttons 1 to k fit, with the two things that come and go
@@ -292,6 +293,7 @@ export component TimelineTray inherits Rectangle {
         else if (id == "playhead-snap") { root.playhead-snap-changed(!root.playhead-snap); }
         else if (id == "magnetic") { root.magnetic-changed(!root.magnetic); }
         else if (id == "linkage") { root.linkage-changed(!root.linkage); }
+        else if (id == "choose-paste") { PasteLook.choose-changed(!PasteLook.choose); }
         else if (id == "captions") { root.captions(); }
         else if (id == "speak") { root.speak(); }
         else if (id == "voiceover") { root.record-voiceover(); }
@@ -508,6 +510,14 @@ export component TimelineTray inherits Rectangle {
             icon-size: 16px;
             checked: root.linkage;
             clicked => { root.linkage-changed(!root.linkage); }
+        }
+        // Mimbre: whether Pegar efectos asks what to paste first.
+        if root.shows(15): TrayButton {
+            glyph: Glyph.sparkle;
+            label: I18n.t("tray.choosePaste");
+            icon-size: 16px;
+            checked: PasteLook.choose;
+            clicked => { PasteLook.choose-changed(!PasteLook.choose); }
         }
 
         if root.shows(16): Divider { }

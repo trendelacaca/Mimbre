@@ -302,6 +302,10 @@ export global Editor {
     /// what it landed on — a picture starts a move, empty stage clears the
     /// selection — the way `clip-pressed` does for the lanes.
     callback stage-pressed(x: float, y: float, additive: bool);
+    /// Mimbre: how much of the frame's width one pixel of the stage is,
+    /// said before each press, so Rust can measure a grip's reach in
+    /// pixels.
+    callback stage-measured(unit: float);
     /// A press on one of a selected box's grips: 0..3 are its corners,
     /// clockwise from top-left, 4 is the rotation handle above it, and
     /// 5..8 are the edges' midpoints, top, right, bottom, left.

@@ -7,6 +7,7 @@ import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { I18n } from "../i18n.slint";
 import { Glyph } from "../icons.slint";
 import { Editor } from "../editor.slint";
+import { PasteLook } from "../dialogs/paste.slint";
 import { ContextMenu, MenuItemData, MenuMetrics, MenuRow } from "../primitives/context-menu.slint";
 import { HairlineSplitter } from "splitter.slint";
 import { ThinHScrollbar, ThinScrollbar } from "../primitives/scrollbar.slint";
@@ -378,6 +379,8 @@ export component TimelinePane inherits Rectangle {
                 Glyph.fold, "", true, true, root.magnetic),
             more-row(15, "linkage", I18n.t("tray.linkage"), Glyph.link, "",
                 true, true, root.linkage),
+            more-row(15, "choose-paste", I18n.t("tray.choosePaste"), Glyph.sparkle, "",
+                true, true, PasteLook.choose),
             more-rule(16),
             more-row(16, "captions", I18n.t("tray.generateCaptions"), Glyph.text-mark, "",
                 true, true, Editor.captions-open),

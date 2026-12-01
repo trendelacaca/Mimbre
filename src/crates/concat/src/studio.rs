@@ -66,6 +66,7 @@ mod backdrop;
 mod beats;
 mod consolidate;
 mod crop;
+mod look;
 use consolidate::MergeJob;
 mod masking;
 mod masks;
@@ -1121,6 +1122,13 @@ pub struct Studio {
     hover_hush: slint::Timer,
     /// One clip, held for Paste.
     pub clipboard: Vec<Held>,
+    /// Mimbre: a clip's look, held by Copiar efectos, with its kind.
+    pub copied_look: Option<(Kind, Item)>,
+    /// The clips Pegar efectos's sheet was opened for.
+    pub paste_targets: Vec<String>,
+    /// Mimbre: the frame's width per pixel of the stage, as of the last
+    /// press: how wide a grip's reach is, measured on the frame.
+    pub stage_unit: f64,
     /// The monitor: its frame, and the requests for the next.
     pub monitor: crate::panes::monitor::MonitorPane,
 
@@ -2989,6 +2997,9 @@ impl Studio {
             hover: None,
             hover_hush: slint::Timer::default(),
             clipboard: Vec::new(),
+            copied_look: None,
+            paste_targets: Vec::new(),
+            stage_unit: 1.0 / 600.0,
             monitor: crate::panes::monitor::MonitorPane::default(),
             export: Default::default(),
             settings: crate::panes::settings::SettingsPane::default(),

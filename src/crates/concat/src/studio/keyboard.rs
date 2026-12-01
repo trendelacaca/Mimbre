@@ -168,6 +168,8 @@ impl Studio {
             "copy" => self.copy_clips(Some(id)),
             "duplicate" => self.duplicate_selected(),
             "select-same-kind" => self.select_same_kind(Some(id)),
+            "copy-effects" => self.copy_look(id),
+            "paste-effects" => self.paste_look(id),
             // Mimbre: on the clip right-clicked, once this turn is over:
             // the sheet's opening needs the window.
             "crop" | "camera-top" => {

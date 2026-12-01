@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Mimbre
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { Check } from "../inspector/controls.slint";
+
+// Mimbre: Pegar efectos. What a clip was given (its size and place, its
+// crop, its effects, its entry and exit, its speed...) laid on other clips.
+// With "Elegir qué pegar" on in the tray, this sheet asks which of those
+// to lay; off, all of them go. Rust opens it and does the pasting (see
+// studio/look.rs).
+
+export global PasteLook {
+    /// The tray's switch: ask what to paste before pasting.
+    in-out property <bool> choose: true;
+    in property <bool> open;
+    /// What is ticked, in the order of the rows below: size and place,
+    /// crop, effects, entry and exit, speed, opacity and blend, volume and
+    /// fades, text style.
+    in-out property <[bool]> picked: [true, true, true, true, true, true, true, true];
+    /// Which rows mean anything for the clip copied and those pasted on.
+    in property <[bool]> offered: [true, true, true, true, true, true, true, true];
+
+    callback choose-changed(on: bool);
+    callback apply();
+    callback closed();
+}
+
+export component PasteDialog inherits Modal {
+    open: PasteLook.open;
+    title: I18n.t("look.pasteTitle");
+    glyph: Glyph.sparkle;
+    surface-width: 380px;
+
+    closed => { PasteLook.closed(); }
+
+    property <[string]> labels: [
+        I18n.t("look.size"),
+        I18n.t("look.crop"),
+        I18n.t("look.effects"),
+        I18n.t("look.motion"),
+        I18n.t("look.speed"),
+        I18n.t("look.opacity"),
+        I18n.t("look.sound"),
+        I18n.t("look.style"),
+    ];
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+
+        for label[index] in root.labels: HorizontalLayout {
+            spacing: 10px;
+            height: 26px;
+            opacity: PasteLook.offered[index] ? 1.0 : 0.4;
+
+            VerticalLayout {
+                alignment: center;
+                Check {
+                    checked: PasteLook.picked[index] && PasteLook.offered[index];
+                    enabled: PasteLook.offered[index];
+                    toggled(on) => { PasteLook.picked[index] = on; }
+                }
+            }
+            Text {
+                text: label;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                TouchArea {
+                    enabled: PasteLook.offered[index];
+                    clicked => { PasteLook.picked[index] = !PasteLook.picked[index]; }
+                }
+            }
+        }
+
+        Text {
+            text: I18n.t("look.chooseHint");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                label: I18n.t("common.cancel");
+                ghost: true;
+                clicked => { PasteLook.closed(); }
+            }
+            Button {
+                label: I18n.t("look.paste");
+                glyph: Glyph.check;
+                primary: true;
+                clicked => { PasteLook.apply(); }
+            }
+        }
+    }
+}

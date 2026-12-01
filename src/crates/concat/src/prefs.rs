@@ -374,6 +374,9 @@ pub struct Preferences {
     /// the cut and wants the monitor left where it was. Read it through
     /// [`Preferences::click_moves_playhead`].
     pub click_moves_playhead: Option<bool>,
+    /// Mimbre: Pegar efectos asks which parts to paste first. `None` is
+    /// on; the tray's button beside linkage turns it off.
+    pub choose_paste: Option<bool>,
     /// The playhead scrubs in steps rather than smoothly: within a few
     /// pixels of the timeline's start, a clip's edge, a beat or a key of
     /// the selected clip, it lands on it, and anywhere else it lands on the
@@ -563,6 +566,11 @@ impl Preferences {
     /// the same name.
     pub fn click_moves_playhead(&self) -> bool {
         self.click_moves_playhead.unwrap_or(false)
+    }
+
+    /// Whether Pegar efectos asks what to paste; see the field.
+    pub fn choose_paste(&self) -> bool {
+        self.choose_paste.unwrap_or(true)
     }
 
     /// Whether a scrubbed playhead snaps and steps; see `playhead_snap`.

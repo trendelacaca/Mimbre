@@ -2186,6 +2186,21 @@ impl Studio {
                 &keymap::label(&self.prefs, "paste"),
                 !self.clipboard.is_empty(),
             ),
+            // Mimbre: a clip's look copied and laid on others.
+            action(
+                "copy-effects",
+                t("look.copyEffects"),
+                Glyph::Sparkle,
+                "",
+                true,
+            ),
+            action(
+                "paste-effects",
+                t("look.pasteEffects"),
+                Glyph::Sparkle,
+                "",
+                !locked && self.look_fits(kind),
+            ),
             rule(),
             action(
                 "split",
