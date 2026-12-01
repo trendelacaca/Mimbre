@@ -128,6 +128,10 @@ jobs:
           # (fatal error C1041 otherwise).
           "CFLAGS=-FS" | Out-File -FilePath $env:GITHUB_ENV -Append
           "CXXFLAGS=-EHsc -FS" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # A short target folder: with "release" the deepest path in
+          # whisper's nested CMake build reached 262 characters, past
+          # Windows' 260 limit (cl then fails with C1041).
+          "CARGO_TARGET_DIR=D:\t" | Out-File -FilePath $env:GITHUB_ENV -Append
           # MSVC's cl everywhere, also in the nested project, which would
           # otherwise pick LLVM's clang from PATH.
           "CC=cl" | Out-File -FilePath $env:GITHUB_ENV -Append
@@ -162,11 +166,11 @@ jobs:
           $name = "Mimbre-$env:VERSION-windows-x86_64"
           $dir = "stage\$name"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item "src\target\${{ matrix.target }}\release\mimbre.exe" $dir
+          Copy-Item "D:\t\${{ matrix.target }}\release\mimbre.exe" $dir
           Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $dir
           Copy-Item "$env:ORT_DIR\lib\*.dll" $dir
           if ("${{ matrix.ggml }}" -eq "variants") {
-            $built = Get-ChildItem "src\target\${{ matrix.target }}\release\build\whisper-rs-sys-*\out\bin\ggml-cpu-x64.dll" |
+            $built = Get-ChildItem "D:\t\${{ matrix.target }}\release\build\whisper-rs-sys-*\out\bin\ggml-cpu-x64.dll" |
               Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if (-not $built) { throw "whisper-rs-sys installed no ggml-cpu-x64.dll" }
             Write-Host "whisper's build: $($built.DirectoryName)"
