@@ -1,0 +1,22 @@
+# Mimbre: el subtítulo destacado en amarillo del editor de antes.
+id = "mimbre.subtitulo-amarillo"
+name = "Subtítulo amarillo"
+language = "Latin"
+order = -19
+offsetY = 0.3
+
+[style]
+content = "Subtítulo destacado"
+fontFamily = "Archivo Black"
+fontWeight = 400
+fontSize = 0.05
+color = "#ffd400"
+strokeWidth = 0.008
+strokeColor = "#000000"
+shadow = true
+
+[motion]
+enter = "pop"
+enterSeconds = 0.35
+exit = "fade"
+exitSeconds = 0.2

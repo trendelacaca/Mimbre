@@ -46,7 +46,7 @@
 
 use std::path::{Path, PathBuf};
 
-use concat_doc::model::{Color, TextAlign, TextCase, TextRun, Title};
+use concat_doc::model::{Color, Motion, Move, TextAlign, TextCase, TextRun, Title};
 use concat_host::AppDirs;
 use serde::Deserialize;
 
@@ -72,6 +72,10 @@ pub struct TextPreset {
     /// Latin and the first two characters of its words for any other
     /// writing, so a Japanese card shows Japanese.
     pub sample: String,
+    /// Mimbre: how a title placed from this preset comes on and goes off,
+    /// when the preset brings an animation - the subtitles of the old
+    /// editor bounce in. Default (no moves) when it brings none.
+    pub motion: Motion,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +97,44 @@ struct PresetFile {
     sample: Option<String>,
     #[serde(default)]
     style: PresetStyle,
+    /// Mimbre: the entrance and exit a title from this preset wears.
+    #[serde(default)]
+    motion: PresetMotion,
+}
+
+/// Mimbre: a preset's animation, as a preset file writes it:
+///
+/// ```toml
+/// [motion]
+/// enter = "pop"          # any move: fade, slide-left, zoom-in, pop, rise...
+/// enterSeconds = 0.35
+/// exit = "fade"
+/// exitSeconds = 0.2
+/// ```
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct PresetMotion {
+    enter: Option<String>,
+    enter_seconds: Option<f64>,
+    exit: Option<String>,
+    exit_seconds: Option<f64>,
+}
+
+impl PresetMotion {
+    fn motion(self) -> Motion {
+        let one = |name: Option<String>, seconds: Option<f64>| {
+            let found = concat_core::motion::Move::parse(name.as_deref()?)?;
+            Some(Move {
+                name: found.name().to_owned(),
+                len: doc_view::len(seconds.unwrap_or(0.4).clamp(0.05, 10.0)),
+            })
+        };
+        Motion {
+            enter: one(self.enter, self.enter_seconds),
+            exit: one(self.exit, self.exit_seconds),
+            repeat: None,
+        }
+    }
 }
 
 /// A title's fields, every one optional, laid over the default style.
@@ -359,6 +401,7 @@ fn parse(text: &str, folder: Option<&Path>) -> Option<(i64, TextPreset)> {
             font,
             language,
             sample,
+            motion: file.motion.motion(),
         },
     ))
 }
@@ -438,6 +481,28 @@ pub fn install_font(dirs: &AppDirs, preset: &TextPreset) -> Option<(String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mimbre: a preset's animation is read, and a move it does not know
+    /// is left off rather than refusing the preset.
+    #[test]
+    fn a_preset_carries_its_animation() {
+        let (_, preset) = parse(
+            r##"
+            id = "t.bounce"
+            name = "Bounce"
+            [motion]
+            enter = "pop"
+            enterSeconds = 0.35
+            exit = "nonsense"
+            "##,
+            None,
+        )
+        .expect("parses");
+        let enter = preset.motion.enter.expect("an entrance");
+        assert_eq!(enter.name, "pop");
+        assert_eq!(enter.len, doc_view::len(0.35));
+        assert!(preset.motion.exit.is_none());
+    }
 
     #[test]
     fn built_in_ids_are_unique_and_the_plain_title_is_first() {

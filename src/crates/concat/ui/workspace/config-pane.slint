@@ -787,6 +787,27 @@ export component ConfigPane inherits Rectangle {
             padding: 0px;
 
             PaneScroll {
+                // Mimbre: several clips of one kind selected together (with
+                // Ctrl or Shift, or a box dragged over them). Every knob on
+                // every tab writes to all of them at once - animation, speed,
+                // colour, volume - so the person is told so. The Text tab
+                // says it in its own words.
+                if root.selected.batch > 1 && root.showing != "Text": Rectangle {
+                    background: Theme.accent.with-alpha(0.14);
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        Text {
+                            text: I18n.t1("configPane.editingMany", "\{root.selected.batch}");
+                            color: Theme.fg;
+                            font-size: Theme.fs;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
                 // Basic, with the clip's speed under it: one knob is not a
                 // page of its own.
                 if root.showing == "Basic": VerticalLayout {

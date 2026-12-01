@@ -1,0 +1,22 @@
+# Mimbre: el título grande del editor de antes (Arial negrita → Inter).
+id = "mimbre.titulo"
+name = "Título"
+language = "Latin"
+order = -18
+offsetY = -0.05
+
+[style]
+content = "Tu título"
+fontFamily = "Inter"
+fontWeight = 700
+fontSize = 0.08
+color = "#ffffff"
+strokeWidth = 0.006
+strokeColor = "#000000"
+shadow = false
+
+[motion]
+enter = "fade"
+enterSeconds = 0.6
+exit = "fade"
+exitSeconds = 0.6

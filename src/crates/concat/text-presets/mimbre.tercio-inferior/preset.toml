@@ -1,0 +1,22 @@
+# Mimbre: el tercio inferior con los colores de Mimbre.
+id = "mimbre.tercio-inferior"
+name = "Tercio inferior"
+language = "Latin"
+order = -16
+offsetY = 0.3
+
+[style]
+content = "Nombre Apellido\nDescripción"
+fontFamily = "Inter"
+fontWeight = 700
+fontSize = 0.038
+color = "#f2c98a"
+background = "#4d2c64d9"
+align = "left"
+shadow = false
+
+[motion]
+enter = "rise"
+enterSeconds = 0.5
+exit = "fade"
+exitSeconds = 0.4

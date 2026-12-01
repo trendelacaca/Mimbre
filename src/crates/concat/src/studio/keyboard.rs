@@ -39,6 +39,7 @@ impl Studio {
             "delete-left" => self.delete_to_playhead(PlayheadSide::Left),
             "delete-right" => self.delete_to_playhead(PlayheadSide::Right),
             "select-all" => self.select_all(),
+            "select-same-kind" => self.select_same_kind(None),
             // The phone's way out of the clip tools: nothing selected, the
             // way a press on an empty lane leaves it.
             "deselect" => {
@@ -166,6 +167,7 @@ impl Studio {
         match action {
             "copy" => self.copy_clips(Some(id)),
             "duplicate" => self.duplicate_selected(),
+            "select-same-kind" => self.select_same_kind(Some(id)),
             // Pasted after the clip that was right-clicked, on its lane.
             "paste" => self.paste_clips(Some(id)),
             "split" => {
@@ -276,6 +278,39 @@ impl Studio {
 
     /// Every clip on an unlocked lane — or every visible media card when
     /// the bin had the last press (#696).
+    /// Mimbre: every clip of the same kind as `id` (or as the first
+    /// selected clip) - every title, every picture, every sound - on
+    /// unlocked lanes, with that clip first since a batch's inspector reads
+    /// the first. What the inspector then turns lands on all of them.
+    pub fn select_same_kind(&mut self, id: Option<&str>) {
+        self.flush_commit();
+        let Some(reference) = id
+            .map(str::to_owned)
+            .or_else(|| self.selection.first().cloned())
+        else {
+            return;
+        };
+        let Some(family) = self
+            .clip(&reference)
+            .map(|clip| inspector_family(self.kind(clip)))
+        else {
+            return;
+        };
+        let mut chosen: Vec<String> = self
+            .clips()
+            .into_iter()
+            .filter(|(_, clip)| {
+                !self.lane_locked(clip.lane) && inspector_family(self.kind(clip)) == family
+            })
+            .map(|(id, _)| id)
+            .collect();
+        chosen.retain(|held| *held != reference);
+        chosen.insert(0, reference);
+        self.end_audition();
+        self.transition_selected = None;
+        self.selection = chosen;
+    }
+
     pub fn select_all(&mut self) {
         self.flush_commit();
         if self.media_focused {
