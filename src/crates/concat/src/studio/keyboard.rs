@@ -168,6 +168,24 @@ impl Studio {
             "copy" => self.copy_clips(Some(id)),
             "duplicate" => self.duplicate_selected(),
             "select-same-kind" => self.select_same_kind(Some(id)),
+            // Mimbre: on the clip right-clicked, once this turn is over:
+            // the sheet's opening needs the window.
+            "crop" | "camera-top" => {
+                self.flush_commit();
+                self.selection = vec![id.to_owned()];
+                self.transition_selected = None;
+                let camera = action == "camera-top";
+                let _ = slint::invoke_from_event_loop(move || {
+                    crate::host::Shell::with(|_, app| {
+                        let sheet = slint::ComponentHandle::global::<crate::ui::CropSheet>(&app);
+                        if camera {
+                            sheet.invoke_camera_top();
+                        } else {
+                            sheet.invoke_requested();
+                        }
+                    });
+                });
+            }
             // Pasted after the clip that was right-clicked, on its lane.
             "paste" => self.paste_clips(Some(id)),
             "split" => {

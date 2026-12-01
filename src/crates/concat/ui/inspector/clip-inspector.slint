@@ -12,6 +12,7 @@ import {
     SectionHeader,
 } from "../primitives/panel.slint";
 import { Button, Progress } from "../primitives/modal.slint";
+import { CropSheet } from "../dialogs/crop.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { MotionPicker, MotionTiles } from "motion-picker.slint";
 import { Select } from "../primitives/select.slint";
@@ -1748,6 +1749,24 @@ export component VideoPanel inherits VerticalLayout {
                     glyph: Glyph.maximize;
                     horizontal-stretch: 1;
                     clicked => { Backdrop.frame(true); }
+                }
+            }
+
+            // Mimbre: what of the picture shows, chosen with a box over it,
+            // and the vertical layout with the camera on top in one press.
+            if Backdrop.can-frame: Row {
+                label: I18n.t("crop.frameRow");
+                Button {
+                    label: I18n.t("crop.title");
+                    glyph: Glyph.fit;
+                    horizontal-stretch: 1;
+                    clicked => { CropSheet.requested(); }
+                }
+                Button {
+                    label: I18n.t("crop.cameraTop");
+                    glyph: Glyph.frame;
+                    horizontal-stretch: 1;
+                    clicked => { CropSheet.camera-top(); }
                 }
             }
 

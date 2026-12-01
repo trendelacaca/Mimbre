@@ -2216,6 +2216,21 @@ impl Studio {
                 "",
                 self.merge_blocked().is_none(),
             ),
+            // Mimbre: Recortar y zoom and Cámara arriba, on a picture.
+            action(
+                "crop",
+                t("crop.title"),
+                Glyph::None,
+                "",
+                !locked && matches!(kind, Kind::Video | Kind::Image),
+            ),
+            action(
+                "camera-top",
+                t("crop.cameraTop"),
+                Glyph::None,
+                "",
+                !locked && matches!(kind, Kind::Video),
+            ),
             // Mimbre: every clip of this one's kind, to edit them together.
             action(
                 "select-same-kind",

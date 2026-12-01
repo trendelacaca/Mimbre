@@ -44,6 +44,7 @@ import {
     SystemFactData,
 } from "dialogs/settings.slint";
 import { ProjectDialog, ProjectSheetData } from "dialogs/project.slint";
+import { CropDialog, CropSheet } from "dialogs/crop.slint";
 import {
     RelinkDialog,
     RelinkData,
@@ -113,6 +114,7 @@ import {
 import { SpeedRamp } from "inspector/speed-ramp.slint";
 
 export {
+    CropSheet,
     Curves,
     Fmt,
     Focus,
@@ -233,7 +235,7 @@ export component App inherits Window {
         }
     }
     property <bool> sheet-open: root.export.open || root.settings.open
-        || root.project-sheet.open || root.captions.open || Speech.data.open
+        || root.project-sheet.open || CropSheet.open || root.captions.open || Speech.data.open
         || root.start.composing || root.new-voice.open;
     changed sheet-open => {
         if (!root.sheet-open) {
@@ -319,7 +321,7 @@ export component App inherits Window {
     /// A sheet is up. The strip keeps the window's buttons and its drag
     /// then, and nothing that acts on what the sheet covers.
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
-        || root.project-sheet.open || root.new-voice.open || root.relink.open
+        || root.project-sheet.open || CropSheet.open || root.new-voice.open || root.relink.open
         || root.confirm.open;
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
@@ -642,6 +644,7 @@ export component App inherits Window {
                     return accept;
                 }
                 if (root.project-sheet.open) { root.project-closed(); return accept; }
+                if (CropSheet.open) { CropSheet.closed(); return accept; }
                 if (root.settings.open) { root.settings-closed(); return accept; }
                 if (root.export.open) {
                     if (root.export.phase != ExportPhase.running) { root.export-closed(); }
@@ -1034,6 +1037,19 @@ export component App inherits Window {
         color-space-changed(index) => { root.project-color-space-changed(index); }
         canvas-changed(value) => { root.project-canvas-changed(value); }
         apply => { root.project-apply(); }
+    }
+
+    // Mimbre: Recortar y zoom.
+    CropDialog {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
     }
 
     // Over the Audio page it was opened from, and over the tool cards,

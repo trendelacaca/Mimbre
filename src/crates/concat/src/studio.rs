@@ -65,6 +65,7 @@ fn colour_of_showing(doc: &Doc) -> model::ColorSpace {
 mod backdrop;
 mod beats;
 mod consolidate;
+mod crop;
 use consolidate::MergeJob;
 mod masking;
 mod masks;
@@ -545,6 +546,14 @@ pub enum Gesture {
         /// Half the picture's bounds at the press, in frame fractions, so
         /// an edge's position at any later scale is one multiplication.
         half: (f64, f64),
+        /// Mimbre: the opposite corner, in frame pixels, which stays put
+        /// while the grabbed one is dragged - as Filmora sizes a picture.
+        anchor: (f64, f64),
+        /// The clip's offset at the press, in frame fractions.
+        offset: (f64, f64),
+        /// What of the box's centre is not the offset (a title set beside
+        /// its position), in frame fractions; it grows with the scale.
+        lead: (f64, f64),
     },
     /// An edge grip pulls one axis: the picture's stretch across or down,
     /// about its centre, measured along the box's own axis so a turned
@@ -560,6 +569,11 @@ pub enum Gesture {
         from: f64,
         /// The picture's turn, to project the pointer onto its axes.
         rotation: f64,
+        /// Mimbre: the opposite edge's middle, in frame pixels, which stays
+        /// put while the grabbed edge is dragged.
+        anchor: (f64, f64),
+        /// The clip's offset at the press, in frame fractions.
+        offset: (f64, f64),
     },
     /// A side grip on a title pulls the width its words wrap at, not the
     /// glyphs: the box edge follows the pointer and the words reflow into

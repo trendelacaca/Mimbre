@@ -527,10 +527,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // was, while Settings > General remembers the layout. A size too big
     // for this screen is maximised by `platform::fit_to_screen`.
     if let Some(layout) = studio
-            .prefs
-            .layout
-            .as_ref()
-            .filter(|_| studio.prefs.remembers_layout())
+        .prefs
+        .layout
+        .as_ref()
+        .filter(|_| studio.prefs.remembers_layout())
     {
         if let (Some(width), Some(height)) = (layout.width, layout.height)
             && width.is_finite()
@@ -1722,6 +1722,23 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
         }
     });
+    // ── Mimbre: Recortar y zoom, Cámara arriba ──
+    {
+        use crate::ui::CropSheet;
+        let crop = app.global::<CropSheet>();
+        let with_app = |body: fn(&mut Studio, &App)| {
+            move || {
+                Shell::with(|shell, app| {
+                    body(&mut shell.studio.borrow_mut(), &app);
+                    shell.studio.borrow().publish(&app, &shell.models);
+                });
+            }
+        };
+        crop.on_requested(with_app(|studio, app| studio.open_crop(app, 0)));
+        crop.on_apply(with_app(|studio, app| studio.apply_crop(app)));
+        crop.on_closed(with_app(|studio, app| studio.close_crop(app)));
+        crop.on_camera_top(with_app(|studio, app| studio.camera_top(app)));
+    }
     app.global::<SourcePreview>().on_closed(on_window!(|state| {
         state.close_source();
     }));

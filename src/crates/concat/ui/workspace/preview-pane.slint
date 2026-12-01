@@ -1326,7 +1326,7 @@ export component PreviewPane inherits Rectangle {
                     spacing: 6px;
                     alignment: end;
 
-                    if root.width >= 536px: VerticalLayout {
+                    if root.width >= 700px: VerticalLayout {
                         alignment: center;
                         RatioPicker {
                             widths: root.ratios-w;
@@ -1339,15 +1339,16 @@ export component PreviewPane inherits Rectangle {
 
                     // What fraction of the frame the engine composites for the
                     // monitor, and the reason a 4K timeline stays scrubbable
-                    // on a laptop.
-                    if root.width >= 612px: VerticalLayout {
+                    // on a laptop. Mimbre: kept even on a narrow, vertical
+                    // monitor, where it matters most.
+                    if root.width >= 260px: VerticalLayout {
                         alignment: center;
                         Select {
                             snug: true;
                             width: self.natural-width;
                             current: root.quality-index;
                             options: [I18n.t("common.full"), I18n.t("previewPane.half"), I18n.t("previewPane.quarter")];
-                            details: ["1:1", "1:2", "1:4"];
+                            details: ["100%", "50%", "25%"];
                             changed(index) => { root.quality-changed(index); }
                         }
                     }
