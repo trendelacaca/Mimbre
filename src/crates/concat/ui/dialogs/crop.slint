@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Mimbre
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { Button, DialogRow, Modal } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+
+// Mimbre: Recortar y zoom, as Filmora has it. The clip's own picture at the
+// playhead, whole, with a rectangle over it: what is inside is what the
+// clip shows. Dragged by its middle to move it, by a corner to size it,
+// and held to a shape when one is picked. Apply writes the four crops of
+// the selected clip (or clips) as one edit; Rust opens it (see crop.rs).
+
+export global CropSheet {
+    in property <bool> open;
+    /// The clip's picture, uncropped, as its file has it at the playhead.
+    in property <image> picture;
+    /// Still being read off the file.
+    in property <bool> loading;
+    /// The source's width over its height, for the shapes below.
+    in property <float> source-aspect: 16 / 9;
+    /// What is cut off each side, as fractions of the source.
+    in-out property <float> left;
+    in-out property <float> top;
+    in-out property <float> right;
+    in-out property <float> bottom;
+    /// The shape the box is held to: 0 free, then the ratios below.
+    in-out property <int> ratio: 0;
+    /// The last shape's ratio: the camera band Cámara arriba lays out.
+    in property <float> custom-ratio;
+
+    /// The inspector's button or the clip menu asked for the sheet.
+    callback requested();
+    /// Cámara arriba, from the inspector.
+    callback camera-top();
+    callback apply();
+    callback closed();
+}
+
+export component CropDialog inherits Modal {
+    open: CropSheet.open;
+    title: I18n.t("crop.title");
+    glyph: Glyph.fit;
+    surface-width: 760px;
+
+    closed => { CropSheet.closed(); }
+
+    /// Width over height of each shape, in output pixels; 0 is free.
+    property <[float]> ratios: [0, 9 / 16, 1, 4 / 5, 16 / 9, 4 / 3, CropSheet.custom-ratio];
+    property <float> wanted: root.ratios[CropSheet.ratio];
+    property <float> min-side: 0.05;
+
+    /// Holds the box to the picked shape, keeping its centre and fitting it
+    /// inside the picture.
+    function hold-shape() {
+        if (root.wanted <= 0) {
+            return;
+        }
+        let cw = 1 - CropSheet.left - CropSheet.right;
+        let ch = 1 - CropSheet.top - CropSheet.bottom;
+        let cx = CropSheet.left + cw / 2;
+        let cy = CropSheet.top + ch / 2;
+        // In fractions of the source: w / h = wanted / source-aspect.
+        let k = root.wanted / CropSheet.source-aspect;
+        let w = Math.min(cw, ch * k);
+        let h = w / k;
+        let w2 = Math.min(w, 1);
+        let h2 = Math.min(h, 1);
+        let x0 = Math.max(0, Math.min(1 - w2, cx - w2 / 2));
+        let y0 = Math.max(0, Math.min(1 - h2, cy - h2 / 2));
+        CropSheet.left = x0;
+        CropSheet.top = y0;
+        CropSheet.right = 1 - x0 - w2;
+        CropSheet.bottom = 1 - y0 - h2;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        stage := Rectangle {
+            height: 400px;
+            background: #000000;
+            border-radius: Theme.r-sm;
+            clip: true;
+
+            // The picture fitted whole into the stage.
+            property <float> aspect: CropSheet.source-aspect;
+            property <length> pw: Math.min(self.width, self.height * self.aspect);
+            property <length> ph: self.pw / self.aspect;
+            property <length> px: (self.width - self.pw) / 2;
+            property <length> py: (self.height - self.ph) / 2;
+
+            // The box, in stage pixels.
+            property <length> bx: self.px + CropSheet.left * self.pw;
+            property <length> by: self.py + CropSheet.top * self.ph;
+            property <length> bw: (1 - CropSheet.left - CropSheet.right) * self.pw;
+            property <length> bh: (1 - CropSheet.top - CropSheet.bottom) * self.ph;
+
+            Image {
+                x: stage.px;
+                y: stage.py;
+                width: stage.pw;
+                height: stage.ph;
+                source: CropSheet.picture;
+                image-fit: fill;
+            }
+
+            if CropSheet.loading: Text {
+                text: I18n.t("crop.loading");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            // What is cut off, dimmed: above, below, left and right.
+            Rectangle { x: stage.px; y: stage.py; width: stage.pw; height: stage.by - stage.py; background: #000000a8; }
+            Rectangle { x: stage.px; y: stage.by + stage.bh; width: stage.pw; height: stage.py + stage.ph - stage.by - stage.bh; background: #000000a8; }
+            Rectangle { x: stage.px; y: stage.by; width: stage.bx - stage.px; height: stage.bh; background: #000000a8; }
+            Rectangle { x: stage.bx + stage.bw; y: stage.by; width: stage.px + stage.pw - stage.bx - stage.bw; height: stage.bh; background: #000000a8; }
+
+            // The box itself, with thirds to frame a face by.
+            Rectangle {
+                x: stage.bx;
+                y: stage.by;
+                width: stage.bw;
+                height: stage.bh;
+                border-width: 2px;
+                border-color: Theme.accent;
+
+                Rectangle { x: parent.width / 3; width: 1px; background: #ffffff55; }
+                Rectangle { x: parent.width * 2 / 3; width: 1px; background: #ffffff55; }
+                Rectangle { y: parent.height / 3; height: 1px; background: #ffffff55; }
+                Rectangle { y: parent.height * 2 / 3; height: 1px; background: #ffffff55; }
+            }
+
+            for corner in 4: Rectangle {
+                property <bool> right-side: corner == 1 || corner == 2;
+                property <bool> bottom-side: corner >= 2;
+                x: (self.right-side ? stage.bx + stage.bw : stage.bx) - 7px;
+                y: (self.bottom-side ? stage.by + stage.bh : stage.by) - 7px;
+                width: 14px;
+                height: 14px;
+                border-radius: 3px;
+                background: Theme.accent;
+                border-width: 1px;
+                border-color: #ffffff;
+            }
+
+            // One surface takes every drag, so what is under the pointer
+            // when it goes down decides what the drag does: a corner sizes
+            // (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left), the
+            // inside moves, and outside draws nothing.
+            touch := TouchArea {
+                property <int> part: -1;
+                property <float> l0;
+                property <float> t0;
+                property <float> r0;
+                property <float> b0;
+
+                mouse-cursor: self.part == 4 ? MouseCursor.move
+                    : self.part == 0 || self.part == 2 ? MouseCursor.nwse-resize
+                    : self.part == 1 || self.part == 3 ? MouseCursor.nesw-resize
+                    : MouseCursor.default;
+
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                        let near = 14px;
+                        let mx = self.mouse-x;
+                        let my = self.mouse-y;
+                        let left-x = stage.bx;
+                        let right-x = stage.bx + stage.bw;
+                        let top-y = stage.by;
+                        let bottom-y = stage.by + stage.bh;
+                        self.l0 = CropSheet.left;
+                        self.t0 = CropSheet.top;
+                        self.r0 = CropSheet.right;
+                        self.b0 = CropSheet.bottom;
+                        if (Math.abs(mx - left-x) < near && Math.abs(my - top-y) < near) {
+                            self.part = 0;
+                        } else if (Math.abs(mx - right-x) < near && Math.abs(my - top-y) < near) {
+                            self.part = 1;
+                        } else if (Math.abs(mx - right-x) < near && Math.abs(my - bottom-y) < near) {
+                            self.part = 2;
+                        } else if (Math.abs(mx - left-x) < near && Math.abs(my - bottom-y) < near) {
+                            self.part = 3;
+                        } else if (mx > left-x && mx < right-x && my > top-y && my < bottom-y) {
+                            self.part = 4;
+                        } else {
+                            self.part = -1;
+                        }
+                    }
+                    if (event.kind == PointerEventKind.up) {
+                        self.part = -1;
+                    }
+                }
+
+                moved => {
+                    if (!self.pressed || self.part < 0) {
+                        return;
+                    }
+                    let dx = (self.mouse-x - self.pressed-x) / stage.pw;
+                    let dy = (self.mouse-y - self.pressed-y) / stage.ph;
+                    let w0 = 1 - self.l0 - self.r0;
+                    let h0 = 1 - self.t0 - self.b0;
+                    if (self.part == 4) {
+                        let nx = Math.max(0, Math.min(1 - w0, self.l0 + dx));
+                        let ny = Math.max(0, Math.min(1 - h0, self.t0 + dy));
+                        CropSheet.left = nx;
+                        CropSheet.right = 1 - nx - w0;
+                        CropSheet.top = ny;
+                        CropSheet.bottom = 1 - ny - h0;
+                        return;
+                    }
+                    // The corner across from the one held stays put.
+                    let grows-right = self.part == 1 || self.part == 2;
+                    let grows-down = self.part >= 2;
+                    let ax = grows-right ? self.l0 : 1 - self.r0;
+                    let ay = grows-down ? self.t0 : 1 - self.b0;
+                    let room-x = grows-right ? 1 - ax : ax;
+                    let room-y = grows-down ? 1 - ay : ay;
+                    let free-w = Math.max(root.min-side, Math.min(room-x, w0 + (grows-right ? dx : -dx)));
+                    let free-h = Math.max(root.min-side, Math.min(room-y, h0 + (grows-down ? dy : -dy)));
+                    // Held to a shape, the width leads and the height
+                    // follows it, giving the width back where there is no
+                    // room below.
+                    let k = root.wanted > 0 ? root.wanted / CropSheet.source-aspect : 1;
+                    let fits = free-w / k <= room-y;
+                    let w = root.wanted <= 0 ? free-w : fits ? free-w : room-y * k;
+                    let h = root.wanted <= 0 ? free-h : fits ? free-w / k : room-y;
+                    CropSheet.left = grows-right ? ax : ax - w;
+                    CropSheet.right = grows-right ? 1 - ax - w : 1 - ax;
+                    CropSheet.top = grows-down ? ay : ay - h;
+                    CropSheet.bottom = grows-down ? 1 - ay - h : 1 - ay;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            DialogRow {
+                label: I18n.t("crop.shape");
+                Select {
+                    current: CropSheet.ratio;
+                    options: [I18n.t("crop.free"), "9:16", "1:1", "4:5", "16:9", "4:3", I18n.t("crop.cameraShape")];
+                    changed(index) => {
+                        CropSheet.ratio = index;
+                        root.hold-shape();
+                    }
+                }
+            }
+
+            Text {
+                vertical-alignment: center;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                text: "\{Math.round((1 - CropSheet.left - CropSheet.right) * 100)}% × \{Math.round((1 - CropSheet.top - CropSheet.bottom) * 100)}%";
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Button {
+                label: I18n.t("crop.reset");
+                ghost: true;
+                clicked => {
+                    CropSheet.left = 0;
+                    CropSheet.top = 0;
+                    CropSheet.right = 0;
+                    CropSheet.bottom = 0;
+                    root.hold-shape();
+                }
+            }
+
+            Button {
+                label: I18n.t("common.apply");
+                glyph: Glyph.check;
+                primary: true;
+                clicked => { CropSheet.apply(); }
+            }
+        }
+    }
+}

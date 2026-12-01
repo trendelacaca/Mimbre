@@ -266,6 +266,13 @@ impl Studio {
         // press on the floor, which clears it, is the commonest way out of
         // a title's text field.
         self.flush_commit();
+        // Mimbre: a press near a selected picture's corner or edge takes
+        // that grip, even where the grip itself is off the stage or under
+        // the pointer's slip - a corner pressed is a corner meant.
+        if !additive && let Some((id, grip)) = self.edge_grip(x, y) {
+            self.stage_grip_pressed(&id, grip, x as f32, y as f32);
+            return;
+        }
         let Some(id) = self.stage_hit(x, y) else {
             if !additive {
                 self.selection.clear();
@@ -313,6 +320,91 @@ impl Studio {
             origins,
             from: (x, y),
         };
+    }
+
+    /// Mimbre: the grip of a selected picture whose reach the frame point
+    /// `(x, y)` is in: a corner within about 26 stage pixels of it, an
+    /// edge within 9 of it towards its middle. Where the picture runs
+    /// off the frame, its corners and edges are taken where the frame
+    /// cuts it, so the picture can still be held by the corner that shows.
+    fn edge_grip(&self, x: f64, y: f64) -> Option<(String, i32)> {
+        let (width, height) = self.output_size();
+        let (width, height) = (f64::from(width), f64::from(height));
+        // Output pixels per stage pixel.
+        let px = (self.stage_unit * width).max(1e-3);
+        let (corner, edge) = (26.0 * px, 9.0 * px);
+        let (pointer_x, pointer_y) = (x * width, y * height);
+        let selected: Vec<(String, Item)> = self
+            .stage_clips()
+            .into_iter()
+            .filter(|(id, clip)| {
+                self.selection.iter().any(|held| held == id) && !self.lane_locked(clip.lane)
+            })
+            .map(|(id, clip)| (id, clip.clone()))
+            .collect();
+        // The picture on top first, as the stage draws them.
+        for (id, clip) in selected.into_iter().rev() {
+            let footprint = self.footprint(&clip);
+            let (cx, cy) = (footprint.cx * width, footprint.cy * height);
+            let (hw, hh) = (footprint.w * width / 2.0, footprint.h * height / 2.0);
+            let (sin, cos) = footprint.rotation.to_radians().sin_cos();
+            let (dx, dy) = (pointer_x - cx, pointer_y - cy);
+            let (lx, ly) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+            // The box's sides in its own frame; unturned, cut to the frame.
+            let (mut left, mut right, mut top, mut bottom) = (-hw, hw, -hh, hh);
+            if (footprint.rotation % 360.0).abs() < 0.5 {
+                left = left.max(-cx);
+                right = right.min(width - cx);
+                top = top.max(-cy);
+                bottom = bottom.min(height - cy);
+            }
+            // On a small picture the reach shrinks, so its middle third
+            // still moves it.
+            let (reach_x, reach_y) = (
+                corner.min((right - left) / 3.0),
+                corner.min((bottom - top) / 3.0),
+            );
+            let (edge_x, edge_y) = (
+                edge.min((right - left) / 6.0),
+                edge.min((bottom - top) / 6.0),
+            );
+            let inside = lx > left - edge_x
+                && lx < right + edge_x
+                && ly > top - edge_y
+                && ly < bottom + edge_y;
+            if !inside {
+                continue;
+            }
+            let near_left = lx - left < reach_x;
+            let near_right = right - lx < reach_x;
+            let near_top = ly - top < reach_y;
+            let near_bottom = bottom - ly < reach_y;
+            let grip = match (near_left, near_right, near_top, near_bottom) {
+                (true, _, true, _) => Some(0),
+                (_, true, true, _) => Some(1),
+                (_, true, _, true) => Some(2),
+                (true, _, _, true) => Some(3),
+                _ => {
+                    // An edge, along its middle stretch only: a press by
+                    // an edge near a corner is the corner's above.
+                    if ly - top < edge_y {
+                        Some(5)
+                    } else if right - lx < edge_x {
+                        Some(6)
+                    } else if bottom - ly < edge_y {
+                        Some(7)
+                    } else if lx - left < edge_x {
+                        Some(8)
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(grip) = grip {
+                return Some((id, grip));
+            }
+        }
+        None
     }
 
     /// Where a picture's bounds pull to on one axis. Every candidate is a
@@ -383,19 +475,42 @@ impl Studio {
             }
         } else if (grip == 6 || grip == 8) && kind == Kind::Text {
             // A title's side grips set where its words wrap, not how wide
-            // its glyphs are; see `Gesture::TextWidth`.
+            // its glyphs are; see `Gesture::TextWidth`. Mimbre: the side
+            // across from the one held stays where it is.
+            let (sin, cos) = rotation.to_radians().sin_cos();
+            let along = dx * cos + dy * sin;
             Gesture::TextWidth {
                 clip: id.to_owned(),
                 centre,
                 rotation,
+                anchor: (centre.0 - along * cos, centre.1 - along * sin),
+                offset: (
+                    shown_at(&clip, KeyProperty::OffsetX, at),
+                    shown_at(&clip, KeyProperty::OffsetY, at),
+                ),
             }
         } else if (grip == 5 || grip == 7) && kind == Kind::Text {
-            // And the top and bottom grips size its box, never its glyphs.
-            // https://github.com/jub0t/Concat/issues/119
-            Gesture::TextHeight {
+            // Mimbre: the top and bottom grips size the words, as the
+            // corners do, from the edge across from the one held - a
+            // box taller than its words was a box nobody could see.
+            let (sin, cos) = rotation.to_radians().sin_cos();
+            let along = -dx * sin + dy * cos;
+            let anchor = (centre.0 + along * sin, centre.1 - along * cos);
+            let offset = (
+                shown_at(&clip, KeyProperty::OffsetX, at),
+                shown_at(&clip, KeyProperty::OffsetY, at),
+            );
+            let px = f64::from(x) * f64::from(width);
+            let py = f64::from(y) * f64::from(height);
+            Gesture::StageScale {
                 clip: id.to_owned(),
+                scale: shown_at(&clip, KeyProperty::Scale, at),
                 centre,
-                rotation,
+                anchor,
+                from: (px - anchor.0).hypot(py - anchor.1).max(1.0),
+                half,
+                offset,
+                lead: (footprint.cx - 0.5 - offset.0, footprint.cy - 0.5 - offset.1),
             }
         } else if grip >= 5 {
             // 5 top, 6 right, 7 bottom, 8 left: the pointer's offset from
@@ -413,9 +528,31 @@ impl Studio {
             let figure = doc_view::shape(&clip)
                 .filter(|shape| !doc_view::is_line(&shape.kind) || across)
                 .map(doc_view::figure_box);
+            // Mimbre: the opposite edge, where the box has it, whichever
+            // point along the held edge the press landed on.
+            let reach = if across {
+                footprint.w * f64::from(width) / 2.0
+            } else {
+                footprint.h * f64::from(height) / 2.0
+            };
+            let far = if grip == 6 || grip == 7 {
+                -reach
+            } else {
+                reach
+            };
+            let from = ((along - far).abs() / 2.0).max(1.0);
             Gesture::StageStretch {
                 clip: id.to_owned(),
                 across,
+                anchor: if across {
+                    (centre.0 + far * cos, centre.1 + far * sin)
+                } else {
+                    (centre.0 - far * sin, centre.1 + far * cos)
+                },
+                offset: (
+                    shown_at(&clip, KeyProperty::OffsetX, at),
+                    shown_at(&clip, KeyProperty::OffsetY, at),
+                ),
                 stretch: match (figure, across) {
                     (Some((w, _)), true) => w,
                     (Some((_, h)), false) => h,
@@ -424,16 +561,50 @@ impl Studio {
                     (None, false) => shown_at(&clip, KeyProperty::StretchY, at),
                 },
                 centre,
-                from: along.abs().max(1.0),
+                from,
                 rotation,
             }
         } else {
-            Gesture::StageScale {
-                clip: id.to_owned(),
-                scale: shown_at(&clip, KeyProperty::Scale, at),
-                centre,
-                from: dx.hypot(dy).max(1.0),
-                half,
+            {
+                // The corner across from grip 0 top-left, 1 top-right, 2
+                // bottom-right, 3 bottom-left, in the box's own frame and
+                // turned onto the frame.
+                let (hw, hh) = (
+                    footprint.w * f64::from(width) / 2.0,
+                    footprint.h * f64::from(height) / 2.0,
+                );
+                let (sx, sy) = match grip {
+                    0 => (1.0, 1.0),
+                    1 => (-1.0, 1.0),
+                    2 => (-1.0, -1.0),
+                    _ => (1.0, -1.0),
+                };
+                let (lx, ly) = (sx * hw, sy * hh);
+                let (sin, cos) = footprint.rotation.to_radians().sin_cos();
+                let anchor = (
+                    centre.0 + lx * cos - ly * sin,
+                    centre.1 + lx * sin + ly * cos,
+                );
+                let offset = (
+                    shown_at(&clip, KeyProperty::OffsetX, at),
+                    shown_at(&clip, KeyProperty::OffsetY, at),
+                );
+                Gesture::StageScale {
+                    clip: id.to_owned(),
+                    scale: shown_at(&clip, KeyProperty::Scale, at),
+                    centre,
+                    // Mimbre: the corner across the centre from the one
+                    // pressed, which holds still; the distance is measured
+                    // from it, so the grabbed corner follows the pointer
+                    // wherever on the corner the press landed.
+                    anchor,
+                    from: (dx + centre.0 - anchor.0)
+                        .hypot(dy + centre.1 - anchor.1)
+                        .max(1.0),
+                    half,
+                    offset,
+                    lead: (footprint.cx - 0.5 - offset.0, footprint.cy - 0.5 - offset.1),
+                }
             }
         };
     }
@@ -525,8 +696,8 @@ impl Studio {
                 }
                 for origin in origins {
                     let (x, y) = (
-                        (origin.offset_x + dx).clamp(-1.0, 1.0),
-                        (origin.offset_y + dy).clamp(-1.0, 1.0),
+                        (origin.offset_x + dx).clamp(-3.0, 3.0),
+                        (origin.offset_y + dy).clamp(-3.0, 3.0),
                     );
                     self.echo_edit(&origin.clip, |clip| {
                         let at = at_playhead(clip, playhead);
@@ -541,10 +712,16 @@ impl Studio {
                 centre,
                 from,
                 half,
+                anchor,
+                offset,
+                lead,
             } => {
-                let dx = x * f64::from(width) - centre.0;
-                let dy = y * f64::from(height) - centre.1;
+                let dx = x * f64::from(width) - anchor.0;
+                let dy = y * f64::from(height) - anchor.1;
                 let mut next = scale * dx.hypot(dy) / from;
+                // Everything grows away from the anchor: a point at `p`
+                // lands at anchor + (p - anchor) * k.
+                let (ax, ay) = (anchor.0 / f64::from(width), anchor.1 / f64::from(height));
                 if snap {
                     next = (next * 20.0).round() / 20.0;
                 }
@@ -568,28 +745,29 @@ impl Studio {
                         xs.extend([footprint.cx - ow, footprint.cx, footprint.cx + ow]);
                         ys.extend([footprint.cy - oh, footprint.cy, footprint.cy + oh]);
                     }
-                    // Four edges: each is the centre plus or minus a half
-                    // bound that grows with the scale.
+                    // Four edges, each where it was at the press, moved
+                    // away from the anchor as the scale grows.
                     let edges = [
-                        (-1.0, half.0, cx, &xs, true, width),
-                        (1.0, half.0, cx, &xs, true, width),
-                        (-1.0, half.1, cy, &ys, false, height),
-                        (1.0, half.1, cy, &ys, false, height),
+                        (cx - half.0, ax, &xs, true, width),
+                        (cx + half.0, ax, &xs, true, width),
+                        (cy - half.1, ay, &ys, false, height),
+                        (cy + half.1, ay, &ys, false, height),
                     ];
                     let mut best: Option<(f64, f64, bool, f64)> = None;
-                    for (sign, base, at_centre, targets, vertical, extent) in edges {
-                        if base <= 0.0 {
+                    for (start, pivot, targets, vertical, extent) in edges {
+                        let reach = start - pivot;
+                        if reach.abs() * f64::from(extent) < 1.0 {
                             continue;
                         }
-                        let edge = at_centre + sign * base * next / scale;
+                        let edge = pivot + reach * next / scale;
                         for &target in targets.iter() {
                             let distance = (target - edge).abs() * f64::from(extent);
-                            let wanted = (target - at_centre) * sign;
+                            let k = (target - pivot) / reach;
                             if distance < pull
-                                && wanted > 0.0
+                                && k > 0.0
                                 && best.is_none_or(|(held, ..)| distance < held)
                             {
-                                best = Some((distance, scale * wanted / base, vertical, target));
+                                best = Some((distance, scale * k, vertical, target));
                             }
                         }
                     }
@@ -601,9 +779,20 @@ impl Studio {
                         });
                     }
                 }
+                let next = next.clamp(0.05, 8.0);
+                let k = next / scale.max(1e-6);
+                // The box's centre moves away from the anchor too, so the
+                // anchor's corner stays where it was.
+                let (cx, cy) = (centre.0 / f64::from(width), centre.1 / f64::from(height));
+                let moved = (
+                    (offset.0 + (ax + (cx - ax) * k - cx) - lead.0 * (k - 1.0)).clamp(-3.0, 3.0),
+                    (offset.1 + (ay + (cy - ay) * k - cy) - lead.1 * (k - 1.0)).clamp(-3.0, 3.0),
+                );
                 self.echo_edit(clip, |clip| {
                     let at = at_playhead(clip, playhead);
-                    write_number(clip, KeyProperty::Scale, next.clamp(0.05, 8.0), at);
+                    write_number(clip, KeyProperty::Scale, next, at);
+                    write_number(clip, KeyProperty::OffsetX, moved.0, at);
+                    write_number(clip, KeyProperty::OffsetY, moved.1, at);
                 });
             }
             Gesture::StageStretch {
@@ -613,22 +802,36 @@ impl Studio {
                 centre,
                 from,
                 rotation,
+                anchor,
+                offset,
             } => {
-                let dx = x * f64::from(width) - centre.0;
-                let dy = y * f64::from(height) - centre.1;
+                // Mimbre: measured from the opposite edge, which holds still.
+                let dx = x * f64::from(width) - anchor.0;
+                let dy = y * f64::from(height) - anchor.1;
                 let (sin, cos) = rotation.to_radians().sin_cos();
                 let along = if *across {
                     dx * cos + dy * sin
                 } else {
                     -dx * sin + dy * cos
                 };
-                let mut next = stretch * along.abs() / from;
+                let mut next = stretch * along.abs() / (2.0 * from);
                 if snap {
                     next = (next * 20.0).round() / 20.0;
                 }
                 let across = *across;
+                let k = next.clamp(0.01, 10.0) / stretch.max(1e-6);
+                let moved = (
+                    (offset.0
+                        + (anchor.0 + (centre.0 - anchor.0) * k - centre.0) / f64::from(width))
+                    .clamp(-3.0, 3.0),
+                    (offset.1
+                        + (anchor.1 + (centre.1 - anchor.1) * k - centre.1) / f64::from(height))
+                    .clamp(-3.0, 3.0),
+                );
                 self.echo_edit(clip, |clip| {
                     let at = at_playhead(clip, playhead);
+                    write_number(clip, KeyProperty::OffsetX, moved.0, at);
+                    write_number(clip, KeyProperty::OffsetY, moved.1, at);
                     if let Some(shape) = doc_view::shape_mut(clip)
                         && (across || !doc_view::is_line(&shape.kind))
                     {
@@ -648,21 +851,35 @@ impl Studio {
                 clip,
                 centre,
                 rotation,
+                anchor,
+                offset,
             } => {
-                let dx = x * f64::from(width) - centre.0;
-                let dy = y * f64::from(height) - centre.1;
+                // Mimbre: the width is the reach from the side that stays,
+                // and the words' middle follows half way.
+                let dx = x * f64::from(width) - anchor.0;
+                let dy = y * f64::from(height) - anchor.1;
                 let (sin, cos) = rotation.to_radians().sin_cos();
-                let along = (dx * cos + dy * sin).abs();
-                // Twice the reach, as a fraction of the frame; no narrower
-                // than a few percent, or every word stands alone.
-                let mut next = (2.0 * along / f64::from(width)).clamp(0.03, 2.0);
+                let signed = dx * cos + dy * sin;
+                let side = if signed < 0.0 { -1.0 } else { 1.0 };
+                // As a fraction of the frame; no narrower than a few
+                // percent, or every word stands alone.
+                let mut next = (signed.abs() / f64::from(width)).clamp(0.03, 2.0);
                 if snap {
                     next = (next * 20.0).round() / 20.0;
                 }
+                let reach = next * f64::from(width) / 2.0 * side;
+                let middle = (anchor.0 + reach * cos, anchor.1 + reach * sin);
+                let moved = (
+                    (offset.0 + (middle.0 - centre.0) / f64::from(width)).clamp(-3.0, 3.0),
+                    (offset.1 + (middle.1 - centre.1) / f64::from(height)).clamp(-3.0, 3.0),
+                );
                 self.echo_edit(clip, |clip| {
+                    let at = at_playhead(clip, playhead);
                     if let Some(text) = doc_view::title_mut(clip) {
                         text.max_width = next;
                     }
+                    write_number(clip, KeyProperty::OffsetX, moved.0, at);
+                    write_number(clip, KeyProperty::OffsetY, moved.1, at);
                 });
             }
             Gesture::TextHeight {

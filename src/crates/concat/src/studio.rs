@@ -65,6 +65,8 @@ fn colour_of_showing(doc: &Doc) -> model::ColorSpace {
 mod backdrop;
 mod beats;
 mod consolidate;
+mod crop;
+mod look;
 use consolidate::MergeJob;
 mod masking;
 mod masks;
@@ -545,6 +547,14 @@ pub enum Gesture {
         /// Half the picture's bounds at the press, in frame fractions, so
         /// an edge's position at any later scale is one multiplication.
         half: (f64, f64),
+        /// Mimbre: the opposite corner, in frame pixels, which stays put
+        /// while the grabbed one is dragged - as Filmora sizes a picture.
+        anchor: (f64, f64),
+        /// The clip's offset at the press, in frame fractions.
+        offset: (f64, f64),
+        /// What of the box's centre is not the offset (a title set beside
+        /// its position), in frame fractions; it grows with the scale.
+        lead: (f64, f64),
     },
     /// An edge grip pulls one axis: the picture's stretch across or down,
     /// about its centre, measured along the box's own axis so a turned
@@ -560,6 +570,11 @@ pub enum Gesture {
         from: f64,
         /// The picture's turn, to project the pointer onto its axes.
         rotation: f64,
+        /// Mimbre: the opposite edge's middle, in frame pixels, which stays
+        /// put while the grabbed edge is dragged.
+        anchor: (f64, f64),
+        /// The clip's offset at the press, in frame fractions.
+        offset: (f64, f64),
     },
     /// A side grip on a title pulls the width its words wrap at, not the
     /// glyphs: the box edge follows the pointer and the words reflow into
@@ -570,12 +585,17 @@ pub enum Gesture {
         centre: (f64, f64),
         /// The title's turn, to project the pointer onto its axis.
         rotation: f64,
+        /// Mimbre: the opposite side, in frame pixels, which stays put.
+        anchor: (f64, f64),
+        /// The clip's offset at the press, in frame fractions.
+        offset: (f64, f64),
     },
     /// The top or bottom grip on a title pulls the height of its box, on
     /// the same terms as [`Gesture::TextWidth`] pulls the width. Before
     /// this the two grips fell through to a stretch, and a caption pulled
     /// to fit came out with its glyphs squashed.
     /// https://github.com/jub0t/Concat/issues/119
+    #[allow(dead_code)]
     TextHeight {
         clip: String,
         centre: (f64, f64),
@@ -1102,6 +1122,13 @@ pub struct Studio {
     hover_hush: slint::Timer,
     /// One clip, held for Paste.
     pub clipboard: Vec<Held>,
+    /// Mimbre: a clip's look, held by Copiar efectos, with its kind.
+    pub copied_look: Option<(Kind, Item)>,
+    /// The clips Pegar efectos's sheet was opened for.
+    pub paste_targets: Vec<String>,
+    /// Mimbre: the frame's width per pixel of the stage, as of the last
+    /// press: how wide a grip's reach is, measured on the frame.
+    pub stage_unit: f64,
     /// The monitor: its frame, and the requests for the next.
     pub monitor: crate::panes::monitor::MonitorPane,
 
@@ -2970,6 +2997,9 @@ impl Studio {
             hover: None,
             hover_hush: slint::Timer::default(),
             clipboard: Vec::new(),
+            copied_look: None,
+            paste_targets: Vec::new(),
+            stage_unit: 1.0 / 600.0,
             monitor: crate::panes::monitor::MonitorPane::default(),
             export: Default::default(),
             settings: crate::panes::settings::SettingsPane::default(),

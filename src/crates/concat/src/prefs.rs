@@ -374,6 +374,9 @@ pub struct Preferences {
     /// the cut and wants the monitor left where it was. Read it through
     /// [`Preferences::click_moves_playhead`].
     pub click_moves_playhead: Option<bool>,
+    /// Mimbre: Pegar efectos asks which parts to paste first. `None` is
+    /// on; the tray's button beside linkage turns it off.
+    pub choose_paste: Option<bool>,
     /// The playhead scrubs in steps rather than smoothly: within a few
     /// pixels of the timeline's start, a clip's edge, a beat or a key of
     /// the selected clip, it lands on it, and anywhere else it lands on the
@@ -562,7 +565,12 @@ impl Preferences {
     /// Whether a click in the lanes moves the playhead; see the field of
     /// the same name.
     pub fn click_moves_playhead(&self) -> bool {
-        self.click_moves_playhead.unwrap_or(true)
+        self.click_moves_playhead.unwrap_or(false)
+    }
+
+    /// Whether Pegar efectos asks what to paste; see the field.
+    pub fn choose_paste(&self) -> bool {
+        self.choose_paste.unwrap_or(true)
     }
 
     /// Whether a scrubbed playhead snaps and steps; see `playhead_snap`.
@@ -982,13 +990,13 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    /// A settings file that says nothing about clicks in the lanes moves
-    /// the playhead with them, as the timeline always has; the switch's Off
-    /// is written as `clickMovesPlayhead` and read back.
+    /// Mimbre: a settings file that says nothing about clicks in the lanes
+    /// leaves the playhead alone (the ruler moves it, as in Filmora); the
+    /// switch is written as `clickMovesPlayhead` and read back.
     #[test]
     fn a_click_moves_the_playhead_until_it_is_switched_off() {
         let untouched: Preferences = serde_json::from_str("{}").unwrap();
-        assert!(untouched.click_moves_playhead());
+        assert!(!untouched.click_moves_playhead());
 
         let off = Preferences {
             click_moves_playhead: Some(false),

@@ -464,6 +464,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     studio.watch_packages();
     let dark = studio.prefs.dark.unwrap_or(true);
     app.global::<Theme>().set_dark(dark);
+    app.global::<crate::ui::PasteLook>()
+        .set_choose(studio.prefs.choose_paste());
     motion_tiles::install(&app);
     // Windows puts a dialog's OK before its Cancel; macOS and Linux after.
     app.global::<Theme>().set_ok_first(cfg!(windows));
@@ -527,10 +529,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // was, while Settings > General remembers the layout. A size too big
     // for this screen is maximised by `platform::fit_to_screen`.
     if let Some(layout) = studio
-            .prefs
-            .layout
-            .as_ref()
-            .filter(|_| studio.prefs.remembers_layout())
+        .prefs
+        .layout
+        .as_ref()
+        .filter(|_| studio.prefs.remembers_layout())
     {
         if let (Some(width), Some(height)) = (layout.width, layout.height)
             && width.is_finite()
@@ -1722,6 +1724,46 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
         }
     });
+    // ── Mimbre: Recortar y zoom, Cámara arriba ──
+    {
+        use crate::ui::CropSheet;
+        let crop = app.global::<CropSheet>();
+        let with_app = |body: fn(&mut Studio, &App)| {
+            move || {
+                Shell::with(|shell, app| {
+                    body(&mut shell.studio.borrow_mut(), &app);
+                    shell.studio.borrow().publish(&app, &shell.models);
+                });
+            }
+        };
+        crop.on_requested(with_app(|studio, app| studio.open_crop(app, 0)));
+        crop.on_apply(with_app(|studio, app| studio.apply_crop(app)));
+        crop.on_closed(with_app(|studio, app| studio.close_crop(app)));
+        crop.on_camera_top(with_app(|studio, app| studio.camera_top(app)));
+    }
+    // ── Mimbre: Pegar efectos ──
+    {
+        use crate::ui::PasteLook;
+        let look = app.global::<PasteLook>();
+        let with_app = |body: fn(&mut Studio, &App)| {
+            move || {
+                Shell::with(|shell, app| {
+                    body(&mut shell.studio.borrow_mut(), &app);
+                    shell.studio.borrow().publish(&app, &shell.models);
+                });
+            }
+        };
+        look.on_apply(with_app(|studio, app| studio.apply_paste_look(app)));
+        look.on_closed(with_app(|studio, app| studio.close_paste_look(app)));
+        look.on_choose_changed(|on| {
+            Shell::with(|shell, app| {
+                app.global::<crate::ui::PasteLook>().set_choose(on);
+                let mut studio = shell.studio.borrow_mut();
+                studio.prefs.choose_paste = Some(on);
+                studio.prefs.save(&studio.host.dirs);
+            });
+        });
+    }
     app.global::<SourcePreview>().on_closed(on_window!(|state| {
         state.close_source();
     }));
@@ -1852,6 +1894,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_stage_pressed(on_window!(|state, x: f32, y: f32, additive: bool| {
         state.stage_pressed(x, y, additive);
     }));
+    editor.on_stage_measured(|unit| {
+        Shell::with(|shell, _| shell.studio.borrow_mut().stage_unit = f64::from(unit));
+    });
     editor.on_stage_grip_pressed(on_window!(
         |state, id: SharedString, grip: i32, x: f32, y: f32| {
             state.stage_grip_pressed(id.as_str(), grip, x, y);

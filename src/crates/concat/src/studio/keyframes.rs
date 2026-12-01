@@ -2186,6 +2186,21 @@ impl Studio {
                 &keymap::label(&self.prefs, "paste"),
                 !self.clipboard.is_empty(),
             ),
+            // Mimbre: a clip's look copied and laid on others.
+            action(
+                "copy-effects",
+                t("look.copyEffects"),
+                Glyph::Sparkle,
+                "",
+                true,
+            ),
+            action(
+                "paste-effects",
+                t("look.pasteEffects"),
+                Glyph::Sparkle,
+                "",
+                !locked && self.look_fits(kind),
+            ),
             rule(),
             action(
                 "split",
@@ -2215,6 +2230,21 @@ impl Studio {
                 Glyph::Merge,
                 "",
                 self.merge_blocked().is_none(),
+            ),
+            // Mimbre: Recortar y zoom and Cámara arriba, on a picture.
+            action(
+                "crop",
+                t("crop.title"),
+                Glyph::None,
+                "",
+                !locked && matches!(kind, Kind::Video | Kind::Image),
+            ),
+            action(
+                "camera-top",
+                t("crop.cameraTop"),
+                Glyph::None,
+                "",
+                !locked && matches!(kind, Kind::Video),
             ),
             // Mimbre: every clip of this one's kind, to edit them together.
             action(

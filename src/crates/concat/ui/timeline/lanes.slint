@@ -174,6 +174,8 @@ component Clip inherits Rectangle {
     /// A press and release that never travelled, on the body rather than
     /// an edge: a click, at this x in the clip. The playhead goes there.
     callback clicked(x: length);
+    /// Mimbre: a double-click, which sends the playhead to the clip's start.
+    callback double-clicked();
     callback context-requested();
     /// The pointer over this clip, at this x in it, and then not. For the
     /// preview axis: a hover belongs to the surface under the pointer, and
@@ -649,6 +651,12 @@ component Clip inherits Rectangle {
                     && root.tool == TimelineTool.select) {
                     root.clicked(self.mouse-x);
                 }
+            }
+        }
+
+        double-clicked => {
+            if (root.tool == TimelineTool.select) {
+                root.double-clicked();
             }
         }
 
@@ -1671,6 +1679,7 @@ export component Lanes inherits Rectangle {
             // a clip included: it is selected and the playhead lands on it.
             // Not where the ruler alone is to move the playhead (see
             // `click-moves-playhead`): the click selects.
+            double-clicked => { root.scrubbed(entry.start); }
             clicked(x) => {
                 if (root.click-moves-playhead) {
                     root.scrubbed(Math.max(0, root.seconds-at(self.x + x)));
@@ -1846,8 +1855,16 @@ export component Lanes inherits Rectangle {
             // follows. In the lanes a click sends the playhead too, and a
             // drag draws a band instead — the two gestures share one surface
             // by whether the pointer travelled.
+            // Mimbre, as Filmora: the playhead's head is dragged to scrub;
+            // a click anywhere else on the ruler sends the playhead there;
+            // and a drag along the ruler away from the head zooms the
+            // lanes - right closer, left further - about where it began.
             scrub := TouchArea {
-                mouse-cursor: pointer;
+                mouse-cursor: self.mode == 2 ? MouseCursor.ew-resize : MouseCursor.pointer;
+                /// 0 idle, 1 the head held, 2 zooming, 3 pressed, not yet moved.
+                property <int> mode: 0;
+                property <length> last-x;
+                property <float> anchor;
 
                 changed mouse-x => {
                     if (self.has-hover && !self.pressed) { root.hover-at(self.mouse-x); }
@@ -1857,17 +1874,39 @@ export component Lanes inherits Rectangle {
                 }
                 pointer-event(event) => {
                     if (event.kind == PointerEventKind.down) {
-                        root.scrubbing = true;
                         root.pointer-x = self.mouse-x;
-                        root.scrubbed(Math.max(0, root.seconds-at(self.mouse-x)));
+                        self.last-x = self.mouse-x;
+                        self.anchor = Math.max(0, root.seconds-at(self.mouse-x));
+                        if (Math.abs(self.mouse-x - root.at(root.playhead)) <= 8px) {
+                            self.mode = 1;
+                            root.scrubbing = true;
+                        } else {
+                            self.mode = 3;
+                        }
                     } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                        if (self.mode == 3 && event.kind == PointerEventKind.up) {
+                            root.scrubbed(self.anchor);
+                        }
+                        self.mode = 0;
                         root.scrubbing = false;
                     }
                 }
                 moved => {
-                    if (self.pressed) {
+                    if (!self.pressed) {
+                        return;
+                    }
+                    if (self.mode == 3 && Math.abs(self.mouse-x - self.pressed-x) > 4px) {
+                        self.mode = 2;
+                    }
+                    if (self.mode == 1) {
                         root.pointer-x = self.mouse-x;
                         root.scrubbed(Math.max(0, root.seconds-at(self.mouse-x)));
+                    } else if (self.mode == 2) {
+                        let step = (self.mouse-x - self.last-x) / 1px;
+                        self.last-x = self.mouse-x;
+                        if (step != 0) {
+                            root.zoomed(Math.pow(1.01, -step), self.anchor);
+                        }
                     }
                 }
             }
