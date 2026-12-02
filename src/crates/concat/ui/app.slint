@@ -36,7 +36,7 @@ import {
     MenuItemData,
     MenuRow,
 } from "primitives/context-menu.slint";
-import { ExportData, ExportDialog, ExportPhase } from "dialogs/export.slint";
+import { ExportData, ExportDialog, ExportPhase, SocialExport } from "dialogs/export.slint";
 import {
     ModelData,
     SettingsData,
@@ -163,6 +163,7 @@ export {
     DropData,
     Keyframes,
     SnapGuide,
+    SocialExport,
     KeyEditor,
     KeyMarkData,
     KeyRowData,
@@ -294,6 +295,7 @@ export component App inherits Window {
     /// Make a project of a CapCut draft (#477).
     callback start-import-capcut();
     callback start-import-edv();
+    callback start-twitch-clip();
     callback start-open-recent(path: string);
     callback start-forget-recent(path: string);
     callback start-reveal-recent(path: string);
@@ -774,6 +776,7 @@ export component App inherits Window {
                 open => { root.start-open(); }
                 import-capcut => { root.start-import-capcut(); }
                 import-edv => { root.start-import-edv(); }
+                twitch-clip => { root.start-twitch-clip(); }
                 open-settings => { root.open-settings(); }
                 open-recent(path) => { root.start-open-recent(path); }
                 forget-recent(path) => { root.start-forget-recent(path); }

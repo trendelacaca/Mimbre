@@ -76,6 +76,10 @@ pub enum ExportMsg {
     },
     /// The render's worker is done: the file written, or why not.
     Finished(Result<String, Halt>),
+    /// Mimbre: set for TikTok, Shorts and Reels - 60 fps where the sheet
+    /// offers it, H.264 at eight bits in SDR, and the bitrate the frame
+    /// and rate call for.
+    Social,
 }
 
 /// The export sheet's state.
@@ -148,6 +152,24 @@ impl ExportPane {
                 self.follow_canvas(studio);
             }
             ExportMsg::Close => self.open = false,
+            ExportMsg::Social => {
+                if let Some(at) = Self::rates(studio)
+                    .iter()
+                    .position(|&(num, den)| num == 60 * den)
+                {
+                    self.rate = at;
+                }
+                if let Some(at) = concat_media::VideoCodec::ALL
+                    .iter()
+                    .position(|codec| *codec == concat_media::VideoCodec::H264)
+                {
+                    self.codec = at;
+                }
+                self.ten_bit = false;
+                self.sdr = true;
+                self.custom = false;
+                studio.notify(&i18n::t("export.socialDone"), false);
+            }
             ExportMsg::NameEdited(name) => self.name = name,
             ExportMsg::RateChanged(index) => {
                 self.rate = (index.max(0) as usize).min(Self::rates(studio).len() - 1);

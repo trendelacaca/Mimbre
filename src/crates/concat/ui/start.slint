@@ -1665,7 +1665,9 @@ global Links {
         name: "report", glyph: Glyph.bug, external: true,
         title: I18n.t("start.reportProblem"),
     };
-    out property <[HomeLink]> desk: [docs, keys, code, chat, report];
+    // Mimbre: Concat's site, repository and chat are not Mimbre's; only
+    // the shortcuts stay.
+    out property <[HomeLink]> desk: [keys];
 }
 
 // A soft light of colour behind the news card: a radial fade from `tint`
@@ -1775,6 +1777,8 @@ component WideHome inherits Rectangle {
     callback import-capcut();
     /// Mimbre: open a project of the old editor (.edv).
     callback import-edv();
+    /// Mimbre: a vertical project of a replay, with Cámara arriba.
+    callback twitch-clip();
     callback open-recent(path: string);
     callback forget-recent(path: string);
     callback reveal-recent(path: string);
@@ -1804,13 +1808,13 @@ component WideHome inherits Rectangle {
         border-radius: 18px;
         background: Theme.launch-panel;
 
-        property <int> verbs: root.capcut ? 4 : 3;
+        property <int> verbs: root.capcut ? 5 : 4;
         property <length> verbs-h: self.verbs * 44px + (self.verbs - 1) * 8px;
         property <length> links-h: Links.desk.length * 34px;
         property <length> news-h: 156px;
         /// The news card is the one thing here a short window can do
         /// without: the verbs and the links keep their room first.
-        property <bool> news: self.height >= self.verbs-h + self.links-h + self.news-h + 64px;
+        property <bool> news: false;
 
         VerticalLayout {
             padding: 12px;
@@ -1836,6 +1840,13 @@ component WideHome inherits Rectangle {
                 title: I18n.t("start.importCapcut");
                 enabled: !root.busy;
                 clicked => { root.import-capcut(); }
+            }
+
+            SideButton {
+                glyph: Glyph.film;
+                title: I18n.t("start.twitchClip");
+                enabled: !root.busy;
+                clicked => { root.twitch-clip(); }
             }
 
             SideButton {
@@ -2027,6 +2038,8 @@ component NarrowHome inherits Rectangle {
     callback import-capcut();
     /// Mimbre: open a project of the old editor (.edv).
     callback import-edv();
+    /// Mimbre: a vertical project of a replay, with Cámara arriba.
+    callback twitch-clip();
     callback open-settings();
     callback open-recent(path: string);
     callback forget-recent(path: string);
@@ -2085,6 +2098,16 @@ component NarrowHome inherits Rectangle {
                         label: I18n.t("start.importCapcut");
                         enabled: !root.busy;
                         clicked => { root.import-capcut(); }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    BarAction {
+                        glyph: Glyph.film;
+                        label: I18n.t("start.twitchClip");
+                        enabled: !root.busy;
+                        clicked => { root.twitch-clip(); }
                     }
                 }
 
@@ -2171,7 +2194,8 @@ component NarrowHome inherits Rectangle {
 
             Rectangle { height: 32px; }
 
-            NewsCard {
+            // Mimbre: no Concat news card.
+            if false: NewsCard {
                 height: 150px;
                 compact: true;
                 title: I18n.t("start.onTheWeb");
@@ -2228,6 +2252,8 @@ export component StartScreen inherits Rectangle {
     callback import-capcut();
     /// Mimbre: open a project of the old editor (.edv).
     callback import-edv();
+    /// Mimbre: a vertical project of a replay, with Cámara arriba.
+    callback twitch-clip();
     callback open-recent(path: string);
     callback forget-recent(path: string);
     callback reveal-recent(path: string);
@@ -2256,6 +2282,7 @@ export component StartScreen inherits Rectangle {
         open => { root.open(); }
         import-capcut => { root.import-capcut(); }
         import-edv => { root.import-edv(); }
+        twitch-clip => { root.twitch-clip(); }
         open-recent(path) => { root.open-recent(path); }
         forget-recent(path) => { root.forget-recent(path); }
         reveal-recent(path) => { root.reveal-recent(path); }
@@ -2277,6 +2304,7 @@ export component StartScreen inherits Rectangle {
         open => { root.open(); }
         import-capcut => { root.import-capcut(); }
         import-edv => { root.import-edv(); }
+        twitch-clip => { root.twitch-clip(); }
         open-settings => { root.open-settings(); }
         open-recent(path) => { root.open-recent(path); }
         forget-recent(path) => { root.forget-recent(path); }
