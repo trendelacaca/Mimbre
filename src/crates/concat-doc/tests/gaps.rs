@@ -3,167 +3,15 @@
 
 //! Closing up a cut across every lane: which edits leave a hole, and what
 //! taking it out does to everything laid over the footage.
-//!
-//! The timeline is a short for the phone as they are cut: the music on the
-//! lowest lane, the game over it, the camera over that, then the words and
-//! the watermark.
 
-use concat_doc::commands::{ClipMove, Command, Edge, holds_footage, holes, run};
-use concat_doc::model::{
-    Content, Item, ItemId, LaneId, Media, MediaId, MediaKind, Model, Size, Take,
-};
-use concat_doc::{Document, Origin, TICKS_PER_SECOND, Tick, TickDur, TickLen};
+mod short;
 
-const MUSIC: usize = 0;
-const GAME: usize = 1;
-const CAMERA: usize = 2;
-const WORDS: usize = 3;
-const MARK: usize = 4;
-
-fn secs(s: f64) -> Tick {
-    Tick::new((s * TICKS_PER_SECOND as f64).round() as i64)
-}
-
-fn len(s: f64) -> TickLen {
-    (secs(s) - Tick::ZERO).to_len().unwrap()
-}
-
-struct Bench {
-    doc: Document<Model>,
-    lanes: Vec<LaneId>,
-    video: MediaId,
-    song: MediaId,
-    logo: MediaId,
-}
-
-fn run_on(doc: &mut Document<Model>, command: Command) -> Option<concat_doc::AnyId> {
-    let outcome = run(doc, &command, Origin(0)).unwrap_or_else(|e| panic!("{e}"));
-    if let Some(commit) = outcome.commit {
-        *doc = commit.document().clone();
-    }
-    outcome.applied.created
-}
-
-fn file(name: &str, kind: MediaKind, seconds: Option<f64>) -> Media {
-    Media {
-        path: name.to_owned(),
-        name: name.to_owned(),
-        kind,
-        length: seconds.map(len),
-        size: (seconds.is_none() || name.ends_with("mp4"))
-            .then(|| Size::new(1080, 1920))
-            .flatten(),
-        has_sound: seconds.is_some(),
-        ..Media::default()
-    }
-}
+use concat_doc::commands::{Command, Edge, holds_footage, holes};
+use concat_doc::model::{Content, ItemId, Take};
+use concat_doc::{Origin, Tick, TickDur};
+use short::*;
 
 impl Bench {
-    fn new() -> Bench {
-        let mut doc = Document::new();
-        run_on(&mut doc, Command::AddTimeline);
-        run_on(&mut doc, Command::AddTrack { bottom: false });
-        let mut add = |media| {
-            run_on(&mut doc, Command::AddMedia { media })
-                .unwrap()
-                .typed()
-                .unwrap()
-        };
-        let video = add(file("game.mp4", MediaKind::Video, Some(60.0)));
-        let song = add(file("song.mp3", MediaKind::Audio, Some(60.0)));
-        let logo = add(file("logo.png", MediaKind::Image, None));
-        let showing = doc.tables().view.showing.unwrap();
-        let lanes = doc.tables().lanes.index().of(showing);
-        let lanes: Vec<LaneId> = lanes.map(|(id, _)| id).collect();
-        assert_eq!(lanes.len(), MARK + 1);
-        Bench {
-            doc,
-            lanes,
-            video,
-            song,
-            logo,
-        }
-    }
-
-    fn m(&self) -> &Model {
-        self.doc.tables()
-    }
-
-    fn run(&mut self, command: Command) -> Option<concat_doc::AnyId> {
-        run_on(&mut self.doc, command)
-    }
-
-    /// `media` from `from` to `to` on a lane, its own seconds the same.
-    fn clip(&mut self, media: MediaId, lane: usize, from: f64, to: f64) -> ItemId {
-        let id: ItemId = self
-            .run(Command::AddClipAtFirstFree {
-                media,
-                start: secs(200.0),
-            })
-            .unwrap()
-            .typed()
-            .unwrap();
-        let whole = self.item(id).len;
-        self.run(Command::TrimClip {
-            item: id,
-            edge: Edge::Tail,
-            delta: secs(to) - (Tick::ZERO + whole),
-            ripple: false,
-        });
-        self.run(Command::TrimClip {
-            item: id,
-            edge: Edge::Head,
-            delta: secs(from) - Tick::ZERO,
-            ripple: false,
-        });
-        self.run(Command::MoveClips {
-            moves: vec![ClipMove {
-                item: id,
-                start: secs(from),
-                lane: Some(self.lanes[lane]),
-            }],
-        });
-        assert_eq!(self.at(id), (from, to));
-        assert_eq!(self.item(id).lane, self.lanes[lane]);
-        id
-    }
-
-    fn text(&mut self, lane: usize, from: f64, to: f64) -> ItemId {
-        self.run(Command::AddTextClip {
-            start: secs(from),
-            len: Some(len(to - from)),
-            lane: self.lanes.get(lane).copied(),
-            above: true,
-            offset_y: None,
-            title: None,
-        })
-        .unwrap()
-        .typed()
-        .unwrap()
-    }
-
-    fn item(&self, id: ItemId) -> Item {
-        (**self.m().items.get(id).unwrap()).clone()
-    }
-
-    fn has(&self, id: ItemId) -> bool {
-        self.m().items.contains(id)
-    }
-
-    /// Where an item is, in seconds.
-    fn at(&self, id: ItemId) -> (f64, f64) {
-        let item = self.item(id);
-        (
-            item.start.display_seconds(),
-            (item.start + item.len).display_seconds(),
-        )
-    }
-
-    /// The file's moment an item starts on, in seconds.
-    fn from(&self, id: ItemId) -> f64 {
-        self.item(id).offset.display_seconds()
-    }
-
     /// Runs an edit of `items`, then closes up what it left; the holes.
     fn close(&mut self, items: &[ItemId], edit: Command) -> Vec<(f64, f64)> {
         let before = self.doc.clone();
@@ -190,14 +38,6 @@ impl Bench {
                 ripple: false,
             },
         )
-    }
-
-    /// Game and camera in step: 0-5, 5-8, 8-20 on both lanes.
-    fn short(&mut self) -> [[ItemId; 3]; 2] {
-        [GAME, CAMERA].map(|lane| {
-            [(0.0, 5.0), (5.0, 8.0), (8.0, 20.0)]
-                .map(|(from, to)| self.clip(self.video, lane, from, to))
-        })
     }
 }
 

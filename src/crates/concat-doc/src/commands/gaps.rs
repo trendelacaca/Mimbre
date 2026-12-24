@@ -26,7 +26,7 @@ use super::{CommandError, Ed, MIN_LEN};
 
 /// What an item gives up when a stretch it runs over is taken out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Gives {
+pub(super) enum Gives {
     /// The stretch: it is footage, or the sound of footage.
     Stretch,
     /// As much off its end: nothing in it is tied to a moment.
@@ -37,7 +37,7 @@ enum Gives {
 
 /// A picture made of footage: a clip of a video, or a timeline in a
 /// timeline.
-fn is_footage(m: &Model, item: &Item) -> bool {
+pub(super) fn is_footage(m: &Model, item: &Item) -> bool {
     match &item.content {
         Content::Nest(_) => true,
         Content::Media(cut) => {
@@ -60,13 +60,13 @@ fn is_picture(m: &Model, item: &Item) -> bool {
     is_footage(m, item) || is_image(m, item)
 }
 
-fn end_of(item: &Item) -> Tick {
+pub(super) fn end_of(item: &Item) -> Tick {
     item.start + item.len
 }
 
 /// The pictures of a sequence on its visible lanes, each with how far up
 /// the stack its lane is.
-fn pictures(m: &Model, sequence: SequenceId) -> Vec<(usize, &Item)> {
+pub(super) fn pictures(m: &Model, sequence: SequenceId) -> Vec<(ItemId, usize, &Item)> {
     lanes(m, sequence)
         .into_iter()
         .enumerate()
@@ -75,10 +75,9 @@ fn pictures(m: &Model, sequence: SequenceId) -> Vec<(usize, &Item)> {
             m.items
                 .index()
                 .on_lane(lane)
-                .filter_map(move |(id, _, _)| m.items.get(id))
-                .map(move |item| (at, &**item))
+                .filter_map(move |(id, _, _)| Some((id, at, &**m.items.get(id)?)))
         })
-        .filter(|(_, item)| is_picture(m, item))
+        .filter(|(_, _, item)| is_picture(m, item))
         .collect()
 }
 
@@ -123,14 +122,14 @@ pub fn holes(before: &Model, after: &Model, edited: &[ItemId]) -> Vec<(Tick, Tic
             .position(|other| *other == was.lane)
             .unwrap_or(0);
         let still = is_image(before, was);
-        for (at, item) in &showing {
+        for (_, at, item) in &showing {
             // A still beneath a video is a background, and one above it a
             // watermark: neither is what plays there.
             if is_footage(after, item) || (still && *at < place) {
                 left = uncovered(left, (item.start, end_of(item)));
             }
         }
-        left.retain(|(_, to)| showing.iter().any(|(_, item)| item.start >= *to));
+        left.retain(|(_, to)| showing.iter().any(|(_, _, item)| item.start >= *to));
         found.extend(left);
     }
     joined(found)
@@ -193,8 +192,8 @@ impl Ed<'_> {
         // that did not outlast it does not come to.
         let last = pictures(self.d, sequence)
             .into_iter()
-            .filter(|(_, item)| is_footage(self.d, item))
-            .map(|(_, item)| end_of(item))
+            .filter(|(_, _, item)| is_footage(self.d, item))
+            .map(|(_, _, item)| end_of(item))
             .max()
             .filter(|end| *end >= to);
         for lane in lanes(self.d, sequence) {
@@ -311,7 +310,7 @@ impl Ed<'_> {
         Ok(())
     }
 
-    fn gives(&self, id: ItemId) -> Gives {
+    pub(super) fn gives(&self, id: ItemId) -> Gives {
         let Some(item) = self.d.items.get(id) else {
             return Gives::Nothing;
         };

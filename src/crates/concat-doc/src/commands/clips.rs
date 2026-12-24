@@ -25,7 +25,8 @@ fn floor_zero(t: Tick) -> Tick {
 }
 
 /// How long a clip of a file lasts when placed.
-fn length_of(file: &Media) -> TickLen {
+#[must_use]
+pub fn length_of(file: &Media) -> TickLen {
     match (&file.kind, file.length) {
         (MediaKind::Video | MediaKind::Audio, Some(length)) => length,
         _ => STILL_LEN,

@@ -1715,6 +1715,8 @@ export component Lanes inherits Rectangle {
             // ── the clips ────────────────────────────────────────────────────
             for entry in root.clips: Clip {
                 panned(dx, dy) => { root.pan-by(dx, dy); }
+                // Mimbre: a clip in hand is over the ones it would go into.
+                z: root.clip-dragging && entry.selected ? 1 : 0;
                 x: root.at(entry.start);
                 // Both from the lane it sits on, so a clip follows its row's
                 // height without a second copy of it to keep in step.
@@ -2204,7 +2206,7 @@ export component Lanes inherits Rectangle {
         // ── Mimbre: the magnet's line ────────────────────────────────────
         //
         // Where a clip being moved, stretched or dropped has been caught,
-        // across every lane, while it is caught.
+        // or would go into the one under it, across every lane, while it is.
         if SnapGuide.at >= 0 && root.at(SnapGuide.at) >= -2px
             && root.at(SnapGuide.at) <= root.width: Rectangle {
             x: root.at(SnapGuide.at) - 1px;

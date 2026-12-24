@@ -248,6 +248,25 @@ impl Studio {
                 } else {
                     None
                 };
+                // Mimbre: over another picture they go in there, and until
+                // they are let go they are drawn over it.
+                let into = match wants_lane {
+                    None => self.landing(&moves),
+                    Some(_) => None,
+                };
+                let moves = match into {
+                    Some((room, moves)) if room.len > TickDur::ZERO => {
+                        self.hold_over(&moves);
+                        self.snap_guide.set(Some(doc_view::secs(room.at) as f32));
+                        if let Gesture::Move { new_lane, .. } = &mut gesture {
+                            *new_lane = None;
+                        }
+                        self.gesture = gesture;
+                        return;
+                    }
+                    Some((_, moves)) => moves,
+                    None => moves,
+                };
                 let command = match wants_lane {
                     Some(bottom) => Command::MoveClipsToNewTrack {
                         moves: moves
@@ -394,8 +413,12 @@ impl Studio {
                     self.apply(command);
                 } else if moved_any(&moves, |id| doc_view::item(self.committed(), id)) {
                     let ids: Vec<ItemId> = moves.iter().map(|wanted| wanted.item).collect();
-                    let command =
-                        doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids);
+                    let into = self
+                        .landing(&moves)
+                        .and_then(|(room, moves)| self.landing_edit(room, moves));
+                    let command = into.unwrap_or_else(|| {
+                        doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids)
+                    });
                     self.apply(command);
                 }
             }

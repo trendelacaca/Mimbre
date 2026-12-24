@@ -83,6 +83,7 @@ mod gestures;
 mod inspector;
 mod keyboard;
 mod keyframes;
+mod landing;
 mod menus;
 #[cfg(test)]
 mod merge_words_tests;
@@ -2045,6 +2046,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::RemoveClips { ripple: true, .. } => "Ripple delete",
         Command::RemoveClips { .. } => "Delete",
         Command::CutTime { .. } => "Close the gap",
+        Command::OpenTime { .. } => "Make room",
         Command::UpdateClip { .. } => "Change clip",
         Command::StyleTextRange { .. } => "Style text",
         Command::ClearTextStyles { .. } => "Clear text styles",
