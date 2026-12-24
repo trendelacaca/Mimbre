@@ -289,6 +289,7 @@ impl Studio {
     /// Reddit), and a group could snap to where its own clips had been.
     pub fn snap_shift(&self, edges: &[f32], threshold: f32, moving: &[&str]) -> f32 {
         if !self.lanes.snap {
+            self.snap_guide.set(None);
             return 0.0;
         }
         let mut targets = vec![0.0, self.playhead];
@@ -302,15 +303,18 @@ impl Studio {
         }
         let mut best = 0.0;
         let mut best_distance = threshold;
+        let mut caught = None;
         for &edge in edges {
             for &target in &targets {
                 let distance = (target - edge).abs();
                 if distance < best_distance {
                     best = target - edge;
                     best_distance = distance;
+                    caught = Some(target);
                 }
             }
         }
+        self.snap_guide.set(caught);
         best
     }
 
@@ -346,15 +350,18 @@ impl Studio {
 
     pub fn snapped(&self, time: f32, threshold: f32, exclude: &str) -> f32 {
         if !self.lanes.snap {
+            self.snap_guide.set(None);
             return time;
         }
         let mut best = time;
         let mut best_distance = threshold;
+        let mut caught = None;
         let mut consider = |target: f32| {
             let distance = (target - time).abs();
             if distance < best_distance {
                 best = target;
                 best_distance = distance;
+                caught = Some(target);
             }
         };
         consider(0.0);
@@ -371,6 +378,7 @@ impl Studio {
         for beat in self.timeline_beats() {
             consider(beat as f32);
         }
+        self.snap_guide.set(caught);
         best
     }
 

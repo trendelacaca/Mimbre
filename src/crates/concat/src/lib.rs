@@ -54,6 +54,7 @@ mod close_gate_tests;
 mod panes;
 mod prefs;
 mod presets;
+mod redraws;
 mod smoke_export;
 mod source;
 mod speed_ramp;
@@ -443,6 +444,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The base fonts, so the preset cards can be drawn in them.
     fonts::register();
     let app = App::new()?;
+    redraws::watch(app.window());
     app.set_macos(platform::MACOS);
     // The launch screen's version line.
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
@@ -632,6 +634,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         ramp.set_selected(ModelRc::from(models.curve_selected.clone()));
         ramp.set_preset_names(ModelRc::from(models.preset_labels.clone()));
         editor.set_key_marks(ModelRc::from(models.key_marks.clone()));
+        app.global::<LaneKeys>()
+            .set_keys(ModelRc::from(models.lane_keys.clone()));
         app.global::<Library>()
             .set_views(ModelRc::from(models.library_views.clone()));
         editor.set_menu_items(ModelRc::from(models.menu.clone()));
@@ -969,6 +973,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_start_import_capcut(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::ImportCapcut));
+    }));
+    app.on_start_import_edv(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::ImportEdv));
+    }));
+    app.on_start_twitch_clip(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::TwitchClip));
     }));
     app.on_start_open_recent(on_window!(|state, path: SharedString| {
         state.handle(Msg::Start(StartMsg::OpenRecent(path.to_string())));
@@ -1319,6 +1329,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
 
     // ── the view ──
+    app.global::<LaneKeys>()
+        .on_pressed(on_lanes!(|state, clip: SharedString| {
+            state.key_pressed(&clip);
+        }));
     editor.on_key_mark_moved(on_lanes!(|state, from: f32, to: f32| {
         state.move_keys_at(from, to);
     }));
@@ -1740,6 +1754,33 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         crop.on_apply(with_app(|studio, app| studio.apply_crop(app)));
         crop.on_closed(with_app(|studio, app| studio.close_crop(app)));
         crop.on_camera_top(with_app(|studio, app| studio.camera_top(app)));
+    }
+    // ── Mimbre: Mis efectos ──
+    {
+        use crate::ui::MyLooks;
+        let looks = app.global::<MyLooks>();
+        let with_app = |body: fn(&mut Studio, &App)| {
+            move || {
+                Shell::with(|shell, app| {
+                    body(&mut shell.studio.borrow_mut(), &app);
+                    shell.studio.borrow().publish(&app, &shell.models);
+                });
+            }
+        };
+        looks.on_save(with_app(|studio, app| studio.save_my_look(app)));
+        looks.on_closed(with_app(|studio, app| studio.close_my_looks(app)));
+        looks.on_apply(|index| {
+            Shell::with(|shell, app| {
+                shell.studio.borrow_mut().apply_my_look(&app, index);
+                shell.studio.borrow().publish(&app, &shell.models);
+            });
+        });
+        looks.on_remove(|index| {
+            Shell::with(|shell, app| {
+                shell.studio.borrow_mut().remove_my_look(&app, index);
+                shell.studio.borrow().publish(&app, &shell.models);
+            });
+        });
     }
     // ── Mimbre: Pegar efectos ──
     {
@@ -2371,6 +2412,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_export_name_edited(on_window!(|state, name: SharedString| {
         state.handle(Msg::Export(ExportMsg::NameEdited(name.to_string())));
     }));
+    app.global::<ui::SocialExport>()
+        .on_pressed(on_window!(|state| {
+            state.handle(Msg::Export(ExportMsg::Social));
+        }));
     app.on_export_rate_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Export(ExportMsg::RateChanged(index)));
     }));

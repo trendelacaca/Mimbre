@@ -140,6 +140,9 @@ export component TimelinePane inherits Rectangle {
     in property <[TrackData]> tracks;
     in property <[ClipData]> clips;
     in property <float> playhead;
+    /// Whether the playhead is running: what stands still meanwhile is drawn
+    /// once and kept.
+    in property <bool> playing;
     in property <[float]> key-marks;
     in property <float> frame-rate: 30;
     in property <float> scroll-left;
@@ -443,6 +446,7 @@ export component TimelinePane inherits Rectangle {
         }
 
         tray := TimelineTray {
+            cache-rendering-hint: root.playing;
             tool: root.tool;
             snap: root.snap;
             playhead-snap: root.playhead-snap;
@@ -524,6 +528,7 @@ export component TimelinePane inherits Rectangle {
                 y: 0;
                 width: root.headers-w;
                 height: parent.height;
+                cache-rendering-hint: root.playing;
 
                 tracks: root.tracks;
                 ruler-height: root.ruler-height;
@@ -566,6 +571,7 @@ export component TimelinePane inherits Rectangle {
                 key-marks: root.key-marks;
                 tool: root.tool;
                 playhead: root.playhead;
+                playing: root.playing;
                 frame-rate: root.frame-rate;
                 scroll-left: root.scroll-left;
                 seconds-per-pixel: root.seconds-per-pixel;

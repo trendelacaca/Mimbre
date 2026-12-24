@@ -5,6 +5,7 @@
 use concat_doc::commands::MIN_LEN;
 use concat_doc::model::TimeMap;
 
+use super::gaps::{CloseUp, EdgeCut, removal, trims};
 use super::*;
 
 /// Which side of the playhead Delete Left and Delete Right take away.
@@ -23,46 +24,30 @@ fn cuts(item: &Item, at: Tick) -> bool {
 }
 
 /// The cut Delete Left or Delete Right makes of each item `at` runs
-/// through: a head trim up to it, or a tail trim back to it, closing the
-/// lane behind with `ripple`. Later items first, so a ripple of one never
-/// moves another still to be cut. `None` when `at` runs through none.
-pub(super) fn delete_to_playhead(
-    doc: &Doc,
-    ids: &[ItemId],
-    at: Tick,
-    side: PlayheadSide,
-    ripple: bool,
-) -> Option<Command> {
+/// through: a head trim up to it, or a tail trim back to it. Later items
+/// first, so a ripple of one never moves another still to be cut. None
+/// when `at` runs through none.
+fn cuts_to_playhead(doc: &Doc, ids: &[ItemId], at: Tick, side: PlayheadSide) -> Vec<EdgeCut> {
     let mut cut: Vec<(ItemId, &Item)> = ids
         .iter()
         .filter_map(|id| Some((*id, doc_view::item(doc, *id)?)))
         .filter(|(_, item)| cuts(item, at))
         .collect();
-    if cut.is_empty() {
-        return None;
-    }
     cut.sort_by_key(|(id, item)| std::cmp::Reverse((item.start, *id)));
-    let commands: Vec<Command> = cut
-        .into_iter()
+    cut.into_iter()
         .map(|(id, item)| match side {
-            PlayheadSide::Left => Command::TrimClip {
+            PlayheadSide::Left => EdgeCut {
                 item: id,
                 edge: TrimEdge::Head,
                 delta: at - item.start,
-                ripple,
             },
-            PlayheadSide::Right => Command::TrimClip {
+            PlayheadSide::Right => EdgeCut {
                 item: id,
                 edge: TrimEdge::Tail,
                 delta: at - doc_view::end(item),
-                ripple,
             },
         })
-        .collect();
-    Some(match commands.len() {
-        1 => commands.into_iter().next()?,
-        _ => Command::Batch { commands },
-    })
+        .collect()
 }
 
 /// An effect as a copy holds it: its keys moved by `shift` onto the
@@ -431,6 +416,7 @@ impl Studio {
     }
 
     /// The cut itself, on these clips; see [`Self::delete_to_playhead`].
+    /// The gaps it leaves close as any trim's do; see `studio::gaps`.
     /// A Delete Left ends with the playhead on the frame it was showing,
     /// which a magnetic cut has moved back to the clip's start.
     pub(super) fn delete_clips_to_playhead(&mut self, ids: &[String], side: PlayheadSide) {
@@ -444,14 +430,15 @@ impl Studio {
             .cloned()
             .collect();
         let typed: Vec<ItemId> = ids.iter().filter_map(|id| doc_view::parse(id)).collect();
-        let Some(command) = delete_to_playhead(self.doc(), &typed, at, side, self.prefs.magnetic())
-        else {
+        let cuts = cuts_to_playhead(self.doc(), &typed, at, side);
+        if cuts.is_empty() {
             self.notify(&t("studio.parkPlayheadInsideClip"), true);
             return;
-        };
+        }
         self.flush_commit();
+        let command = trims(&self.document, &cuts, self.close_up(), &self.locked_lanes());
         let command = doc_view::sweep_strays(&self.document, command, &typed);
-        self.apply(command);
+        self.apply_closing(command, &typed);
         if side == PlayheadSide::Left {
             let start = ids
                 .iter()
@@ -669,19 +656,18 @@ impl Studio {
         });
     }
 
-    /// Delete: the selection goes, and the hole stays unless the timeline
-    /// is magnetic.
+    /// Delete: the selection goes, and the hole stays unless gaps are
+    /// closed; see `studio::gaps`.
     pub fn delete_selected(&mut self) {
         // A selected transition goes on its own, leaving a plain cut.
         if self.selected_transition().is_some() {
             self.remove_transition();
             return;
         }
-        let magnetic = self.prefs.magnetic();
-        self.remove_selected(magnetic);
+        self.remove_selected(self.close_up(), false);
     }
 
-    /// Ripple delete (⇧⌫): the selection goes and each lane closes behind
+    /// Ripple delete (⇧⌫): the selection goes and the gap closes behind
     /// it, so a rough cut needs no dragging-left after every deletion.
     /// https://github.com/jub0t/Concat/issues/106
     pub fn ripple_delete_selected(&mut self) {
@@ -689,10 +675,10 @@ impl Studio {
             self.remove_transition();
             return;
         }
-        self.remove_selected(true);
+        self.remove_selected(self.close_up_asked(), true);
     }
 
-    pub(super) fn remove_selected(&mut self, ripple: bool) {
+    pub(super) fn remove_selected(&mut self, how: CloseUp, asked: bool) {
         let doomed: Vec<ItemId> = self
             .selection
             .iter()
@@ -702,13 +688,18 @@ impl Studio {
             })
             .filter_map(|id| doc_view::parse(id))
             .collect();
-        if !doomed.is_empty() {
-            self.apply(Command::RemoveClips {
-                items: doomed,
-                ripple,
-            });
-        }
+        self.remove_items(doomed, how, asked);
         self.selection.clear();
+    }
+
+    /// These clips deleted, closing up as `how` says.
+    pub(super) fn remove_items(&mut self, doomed: Vec<ItemId>, how: CloseUp, asked: bool) {
+        if doomed.is_empty() {
+            return;
+        }
+        let fixed = self.locked_lanes();
+        let command = removal(&self.document, doomed.clone(), how, asked, &fixed);
+        self.apply_closing(command, &doomed);
     }
 
     /// A freeze frame at the playhead on a picture clip.
@@ -1115,26 +1106,18 @@ mod tests {
         let first = bench.add_clip(media, lane, 0.0);
         let second = bench.add_clip(media, lane, 4.0);
         let at = doc_view::tick(2.0);
-        let command =
-            delete_to_playhead(bench.doc(), &[first, second], at, PlayheadSide::Left, false);
+        let left = cuts_to_playhead(bench.doc(), &[first, second], at, PlayheadSide::Left);
         // Only the first runs through the playhead.
-        match command {
-            Some(Command::TrimClip {
-                item, edge, delta, ..
-            }) => {
-                assert_eq!(item, first);
-                assert_eq!(edge, TrimEdge::Head);
-                assert_eq!(delta, at - Tick::ZERO);
-            }
-            other => panic!("cut as {other:?}"),
-        }
-        bench.apply(&command_or_panic(delete_to_playhead(
-            bench.doc(),
-            &[first],
-            at,
-            PlayheadSide::Right,
-            true,
-        )));
+        assert_eq!(
+            left,
+            [EdgeCut {
+                item: first,
+                edge: TrimEdge::Head,
+                delta: at - Tick::ZERO,
+            }]
+        );
+        let right = cuts_to_playhead(bench.doc(), &[first], at, PlayheadSide::Right);
+        bench.apply(&trims(&bench.document, &right, CloseUp::Lane, &[]));
         assert_eq!(
             bench.doc().items.get(first).unwrap().len,
             doc_view::len(2.0)
@@ -1143,13 +1126,7 @@ mod tests {
         // the first, and the playhead is at its head.
         let head = bench.doc().items.get(second).unwrap().start;
         assert_eq!(head, at);
-        assert!(
-            delete_to_playhead(bench.doc(), &[second], head, PlayheadSide::Left, false).is_none()
-        );
-    }
-
-    fn command_or_panic(command: Option<Command>) -> Command {
-        command.expect("a cut")
+        assert!(cuts_to_playhead(bench.doc(), &[second], head, PlayheadSide::Left).is_empty());
     }
 
     #[test]

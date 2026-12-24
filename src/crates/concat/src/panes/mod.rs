@@ -15,6 +15,7 @@
 //! export sheet is the first, and the shape the rest follow.
 
 pub mod captions;
+pub mod captions_mimbre;
 pub mod export;
 pub mod media_bin;
 pub mod monitor;

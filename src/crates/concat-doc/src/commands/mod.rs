@@ -39,13 +39,17 @@
 //! trim, a ripple speed change, a drop that makes room, a freeze frame)
 //! moves the other lanes' clips after the edit by as much, so what was
 //! placed against the footage stays on its frames. Removing clips with
-//! ripple closes up only the lanes it took clips from.
+//! ripple closes up only the lanes it took clips from; [`Command::CutTime`]
+//! closes up all of them, whichever lane the footage is on, and
+//! [`Command::OpenTime`] opens them.
 
 mod clips;
 pub mod consolidation;
+mod gaps;
 mod look;
 mod place;
 mod project;
+mod room;
 mod speed;
 
 use std::collections::BTreeMap;
@@ -62,6 +66,9 @@ use crate::model::{
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
 
+pub use clips::length_of;
+pub use gaps::{holds_footage, holes};
+pub use room::{Arrival, Room, room};
 pub use speed::{speed_from_decimal, speed_graph};
 
 /// The shortest a trim, a split or a speed change leaves a clip: a
@@ -727,6 +734,39 @@ pub enum Command {
         /// Close up.
         ripple: bool,
     },
+    /// Stretches of the timeline showing taken out, every lane moving up
+    /// over them; what [`holes`] finds after a delete or a trim. An item
+    /// inside a stretch goes with it, and one that runs into it is
+    /// shortened: footage loses the stretch, a still, a title or a layer
+    /// as much off its end, and a recording only what the next item on its
+    /// lane needs.
+    CutTime {
+        /// Where each stretch starts, and how long it is.
+        spans: Vec<(Tick, TickLen)>,
+        /// Lanes left as they are: the locked ones.
+        fixed: Vec<LaneId>,
+    },
+    /// The timeline showing opened at a place, what follows on every lane
+    /// moving right to leave it empty; what [`room`] finds for clips let go
+    /// over others. Footage that runs over the place is cut there, and so
+    /// is anything on a lane the clips come in on. A title, a still, a
+    /// layer or a recording that runs over it is left whole; see
+    /// [`mod@room`].
+    OpenTime {
+        /// Where.
+        at: Tick,
+        /// By how much.
+        len: TickLen,
+        /// The lanes the clips come in on.
+        onto: Vec<LaneId>,
+        /// Lanes left as they are: the locked ones, or every lane but
+        /// `onto` with linkage off.
+        fixed: Vec<LaneId>,
+        /// The clips about to come in, where they are on the timeline
+        /// already: left where they are, for the rest of the batch to
+        /// move out of the way of what comes to be there.
+        moving: Vec<ItemId>,
+    },
     /// `updateClip`: some of a clip's settings.
     UpdateClip {
         /// The clip.
@@ -938,6 +978,8 @@ impl Command {
             Command::SetMediaBeats { .. } => "Mark beats",
             Command::Batch { commands } => match commands.as_slice() {
                 [one] => return one.label(),
+                // Room is made for what comes next, and goes by its name.
+                [Command::OpenTime { .. }, place, ..] => return place.label(),
                 _ => "Edit",
             },
             Command::AddClip { .. } | Command::AddClipAtFirstFree { .. } => "Add clip",
@@ -971,6 +1013,8 @@ impl Command {
             Command::MergeClips { .. } => "Merge clips",
             Command::ConsolidateClips { .. } => "Consolidate clips",
             Command::RemoveClips { .. } => "Delete",
+            Command::CutTime { .. } => "Close gap",
+            Command::OpenTime { .. } => "Make room",
             Command::UpdateClip { .. } => "Edit clip",
             Command::StyleTextRange { .. } | Command::ClearTextStyles { .. } => "Style words",
             Command::SetClipSpeed { .. } => "Change speed",
@@ -1346,6 +1390,14 @@ impl Ed<'_> {
             C::MergeClips { items } => self.merge(items),
             C::ConsolidateClips { items, file } => self.consolidate(items, file),
             C::RemoveClips { items, ripple } => self.remove_clips(items, *ripple),
+            C::CutTime { spans, fixed } => self.cut_time(spans, fixed),
+            C::OpenTime {
+                at,
+                len,
+                onto,
+                fixed,
+                moving,
+            } => self.open_time(*at, *len, onto, fixed, moving),
             C::UpdateClip { item, patch } => self.update_clip(*item, patch),
             C::StyleTextRange {
                 item,

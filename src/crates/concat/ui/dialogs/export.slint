@@ -291,6 +291,11 @@ component DestinationSection inherits DialogSection {
     }
 }
 
+/// Mimbre: the export set for TikTok, Shorts and Reels at a press.
+export global SocialExport {
+    callback pressed();
+}
+
 component OutputSection inherits DialogSection {
     in property <ExportData> data;
 
@@ -301,6 +306,18 @@ component OutputSection inherits DialogSection {
     callback hdr-changed(on: bool);
 
     title: I18n.t("export.output");
+
+    DialogRow {
+        label: I18n.t("export.social");
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                label: I18n.t("export.socialSet");
+                glyph: Glyph.sparkle;
+                clicked => { SocialExport.pressed(); }
+            }
+        }
+    }
 
     DialogRow {
         label: I18n.t("export.resolution");

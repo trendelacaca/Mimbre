@@ -1161,10 +1161,13 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
             skia_safe::ColorType::RGBA8888,
             skia_safe::AlphaType::Premul,
         );
-        // Concat: a layer starts transparent and is composited later, so its
-        // text is greyscale; with no props it would inherit the window's
-        // subpixel order and fringe where the layer is drawn.
-        self.canvas.new_surface(&image_info, Some(&skia_safe::SurfaceProps::default()))
+        // Mimbre: a layer's text is drawn as the window's own is, ClearType
+        // included, or the panes would go from one to the other as playback
+        // starts and stops. Subpixel text wants something opaque behind it,
+        // which a layer does not start with, and fringes over nothing: so
+        // `cache-rendering-hint` belongs on an element whose words all stand
+        // on a background drawn inside it, as those of a pane do.
+        self.canvas.new_surface(&image_info, self.canvas.props().as_ref())
     }
 
     fn render_into_layer(

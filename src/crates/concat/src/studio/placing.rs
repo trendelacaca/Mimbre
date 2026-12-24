@@ -137,6 +137,21 @@ impl Studio {
                 plan.start = (cut - half).max(0.0) as f32;
             }
         }
+        // Mimbre: a line where a file would go into what is there.
+        if let Some(media) = doc_view::parse::<MediaId>(&plan.media)
+            && matches!(plan.kind, ClipKind::Video | ClipKind::Image)
+            && let Some(lane) = self.row_track(plan.row)
+        {
+            let files = self
+                .dragged_selection(&plan.media)
+                .unwrap_or_else(|| vec![media]);
+            let start = doc_view::tick(f64::from(plan.start));
+            if let Some(room) = self.room_for(&files, lane, start)
+                && room.len > TickDur::ZERO
+            {
+                self.snap_guide.set(Some(doc_view::secs(room.at) as f32));
+            }
+        }
         Some(plan)
     }
 
@@ -199,18 +214,30 @@ impl Studio {
             // A card dragged out of a selection in the bin brings the whole
             // selection, laid end to end from the drop, in the bin's order.
             // Only the dragged card used to land (reported on Reddit).
-            self.apply_making(Command::AddClipsInSequence {
+            // Mimbre: over a picture they go in there, as a clip dragged
+            // along the lanes does.
+            let room = self.room_for(&media, lane, start);
+            let place = Command::AddClipsInSequence {
                 media,
-                start,
+                start: start + room.map_or(TickDur::ZERO, |room| room.shift),
                 lane: Some(lane),
-                ripple: true,
+                ripple: room.is_none(),
+            };
+            self.apply_making(match room {
+                Some(room) => self.with_room(room, lane, place),
+                None => place,
             })
         } else if let Some(media) = doc_view::parse::<MediaId>(&plan.media) {
-            self.apply_making(Command::AddClip {
+            let room = self.room_for(&[media], lane, start);
+            let place = Command::AddClip {
                 media,
                 lane,
-                start,
-                ripple: true,
+                start: start + room.map_or(TickDur::ZERO, |room| room.shift),
+                ripple: room.is_none(),
+            };
+            self.apply_making(match room {
+                Some(room) => self.with_room(room, lane, place),
+                None => place,
             })
         } else {
             None

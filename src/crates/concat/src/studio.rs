@@ -67,6 +67,8 @@ mod beats;
 mod consolidate;
 mod crop;
 mod look;
+mod my_looks;
+mod punch;
 use consolidate::MergeJob;
 mod masking;
 mod masks;
@@ -76,10 +78,12 @@ mod chains;
 #[cfg(test)]
 mod copy_tests;
 mod edit;
+mod gaps;
 mod gestures;
 mod inspector;
 mod keyboard;
 mod keyframes;
+mod landing;
 mod menus;
 #[cfg(test)]
 mod merge_words_tests;
@@ -511,6 +515,9 @@ pub enum Gesture {
         lanes: Vec<f32>,
         /// The pointer has left the dead zone around the press.
         started: bool,
+        /// Mimbre: dragged past the top lane (false) or under the bottom
+        /// one (true): the clips land on a lane made for them there.
+        new_lane: Option<bool>,
     },
     Trim {
         clip: String,
@@ -838,6 +845,8 @@ pub struct Models {
     pub key_editor_rows: Rc<VecModel<KeyRowData>>,
     /// The ruler's diamonds; see `Studio::key_marks`.
     pub key_marks: Rc<VecModel<f32>>,
+    /// Mimbre: every clip's diamonds; see `Studio::lane_keys`.
+    pub lane_keys: Rc<VecModel<LaneKeyData>>,
     pub library_views: Rc<VecModel<LibraryViewData>>,
     pub menu: Rc<VecModel<MenuItemData>>,
     pub bar: Rc<VecModel<MenuItemData>>,
@@ -925,6 +934,7 @@ impl Models {
             key_rows: Rc::new(VecModel::default()),
             key_editor_rows: Rc::new(VecModel::default()),
             key_marks: Rc::new(VecModel::default()),
+            lane_keys: Rc::new(VecModel::default()),
             library_views: Rc::new(VecModel::default()),
             menu: Rc::new(VecModel::default()),
             bar: Rc::new(VecModel::default()),
@@ -1126,6 +1136,8 @@ pub struct Studio {
     pub copied_look: Option<(Kind, Item)>,
     /// The clips Pegar efectos's sheet was opened for.
     pub paste_targets: Vec<String>,
+    /// Mimbre: the clip Mis efectos was opened on.
+    pub my_looks_target: Option<String>,
     /// Mimbre: the frame's width per pixel of the stage, as of the last
     /// press: how wide a grip's reach is, measured on the frame.
     pub stage_unit: f64,
@@ -1299,6 +1311,19 @@ pub struct Studio {
     #[allow(clippy::type_complexity)]
     pub title_blocks: HashMap<String, ((u32, u32), (i32, i32))>,
     pub drop: Option<DropPlan>,
+    /// Mimbre: where the last snap caught, in seconds, for the line the
+    /// lanes draw while a clip is moved, stretched or dropped.
+    pub snap_guide: std::cell::Cell<Option<f32>>,
+    /// When the playhead and the frame were last published, and the lanes;
+    /// see [`Studio::publish_head`] and [`Studio::publish_played`].
+    pub head_at: std::cell::Cell<Option<std::time::Instant>>,
+    pub lanes_at: std::cell::Cell<Option<std::time::Instant>>,
+    /// Mimbre: the clips on the lanes when one of them was pressed, which
+    /// stay published until the release however far the view scrolls. The
+    /// row under the pointer is one of these; were it dropped with the
+    /// clips the view left behind, its release would never arrive and the
+    /// view would scroll on by itself.
+    pub held_rows: std::collections::HashSet<String>,
     pub project_sheet: crate::panes::project::ProjectPane,
     pub captions: crate::panes::captions::CaptionsPane,
     pub speech: crate::panes::speech::SpeechPane,
@@ -2020,6 +2045,8 @@ fn command_kind(command: &Command) -> &'static str {
         Command::ConsolidateClips { .. } => "Merge into one clip",
         Command::RemoveClips { ripple: true, .. } => "Ripple delete",
         Command::RemoveClips { .. } => "Delete",
+        Command::CutTime { .. } => "Close the gap",
+        Command::OpenTime { .. } => "Make room",
         Command::UpdateClip { .. } => "Change clip",
         Command::StyleTextRange { .. } => "Style text",
         Command::ClearTextStyles { .. } => "Clear text styles",
@@ -2999,6 +3026,7 @@ impl Studio {
             clipboard: Vec::new(),
             copied_look: None,
             paste_targets: Vec::new(),
+            my_looks_target: None,
             stage_unit: 1.0 / 600.0,
             monitor: crate::panes::monitor::MonitorPane::default(),
             export: Default::default(),
@@ -3057,6 +3085,10 @@ impl Studio {
             last_commit: None,
             title_blocks: HashMap::new(),
             drop: None,
+            snap_guide: std::cell::Cell::new(None),
+            head_at: std::cell::Cell::new(None),
+            lanes_at: std::cell::Cell::new(None),
+            held_rows: std::collections::HashSet::new(),
             project_sheet: crate::panes::project::ProjectPane::default(),
             captions: crate::panes::captions::CaptionsPane::default(),
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),

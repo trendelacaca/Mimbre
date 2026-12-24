@@ -656,15 +656,59 @@ impl Studio {
     /// and Adjust knob together, one diamond per instant: what the ruler
     /// draws while exactly one clip is selected (#188).
     pub fn key_marks(&self) -> Vec<f32> {
-        let Some(clip) = self.sole_selection().and_then(|id| self.clip(&id)) else {
-            return Vec::new();
-        };
+        self.sole_selection()
+            .and_then(|id| self.clip(&id))
+            .map(|clip| Self::key_instants(clip).map(|at| doc_view::secs(at) as f32))
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The instants a clip has a key at, on the timeline and in order.
+    fn key_instants(clip: &Item) -> impl Iterator<Item = Tick> {
         let mut ats = Self::key_places(clip);
         ats.sort();
         ats.dedup_by(|a, b| doc_view::near(*a, *b));
-        ats.iter()
-            .map(|at| doc_view::secs(doc_view::timeline_at(clip, *at)) as f32)
+        ats.into_iter().map(|at| doc_view::timeline_at(clip, at))
+    }
+
+    /// Mimbre: the keys of every clip the lanes hold a row for, selected
+    /// or not. A clip cut in two keeps its keys in both halves; each half
+    /// shows the ones over it.
+    pub fn lane_keys(&self) -> Vec<LaneKeyData> {
+        let span = self.lanes.published_span();
+        self.clips()
+            .into_iter()
+            .filter(|(id, clip)| self.has_row(span, id, clip))
+            .flat_map(|(id, clip)| {
+                let row = self.row_of_lane(clip.lane);
+                Self::key_instants(clip)
+                    .filter(|at| clip.start <= *at && *at <= doc_view::end(clip))
+                    .map(move |at| LaneKeyData {
+                        clip: id.as_str().into(),
+                        row,
+                        start: doc_view::start_s(clip) as f32,
+                        duration: doc_view::len_s(clip) as f32,
+                        at: doc_view::secs(at) as f32,
+                    })
+                    .collect::<Vec<_>>()
+            })
             .collect()
+    }
+
+    /// Mimbre: a diamond on the lanes pressed: its clip alone is selected,
+    /// which is whose keys the drag that may follow moves.
+    pub fn key_pressed(&mut self, id: &str) {
+        let Some(lane) = self.clip(id).map(|clip| clip.lane) else {
+            return;
+        };
+        if self.lane_locked(lane) {
+            return;
+        }
+        self.flush_commit();
+        self.media_focused = false;
+        self.transition_selected = None;
+        self.selection = vec![id.to_owned()];
     }
 
     /// Moves every key of the selected clip that sits at the instant
@@ -2201,6 +2245,14 @@ impl Studio {
                 "",
                 !locked && self.look_fits(kind),
             ),
+            action(
+                "punch-in",
+                t("punch.title"),
+                Glyph::Sparkle,
+                &keymap::label(&self.prefs, "punch-in"),
+                straddled && !locked && kind.is_visual(),
+            ),
+            action("my-looks", t("myLooks.menu"), Glyph::Sparkle, "", !locked),
             rule(),
             action(
                 "split",

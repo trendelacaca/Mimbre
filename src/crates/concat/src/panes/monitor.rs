@@ -162,6 +162,10 @@ struct Cadence {
 impl Cadence {
     /// Counts a frame of the timeline frame `index` that took `wait`.
     fn count(&mut self, index: i64, wait: std::time::Duration) {
+        if self.shown == 0 {
+            // The window's redraws are counted from the first frame on.
+            crate::redraws::take();
+        }
         self.shown += 1;
         self.worst = self.worst.max(wait);
         match self.last {
@@ -177,12 +181,17 @@ impl Cadence {
     /// Logs what was counted and starts over.
     fn report(&mut self, fps: f64) {
         if self.shown > 0 {
+            let drawn = crate::redraws::take();
             log::info!(
-                "playback: {} frames shown at {fps:.3} fps · {} repeated, {} skipped · worst wait {}",
+                "playback: {} frames shown at {fps:.3} fps · {} repeated, {} skipped · worst wait {} \
+                 · window redrawn {} times, {} each, {} at worst",
                 self.shown,
                 self.repeated,
                 self.skipped,
                 concat_log::span(self.worst),
+                drawn.count,
+                concat_log::span(drawn.each()),
+                concat_log::span(drawn.worst),
             );
         }
         *self = Self::default();

@@ -336,6 +336,32 @@ export struct BackdropData {
 /// A global, as Keyframes is, because three places ask the same questions
 /// of it - the Details panel for the timeline's, the Video panel for a
 /// clip's, and the phone - and none of them should be threaded to.
+/// Mimbre: where the magnet has caught what is being dragged, stretched
+/// or dropped, or where it would go into the clip under it, in seconds;
+/// below zero when neither. The lanes draw a line there.
+export global SnapGuide {
+    in-out property <float> at: -1;
+}
+
+/// Mimbre: a moment on a clip that one or more of its numbers are keyed at.
+export struct LaneKeyData {
+    clip: string,
+    /// The clip's row, and where on the timeline it is.
+    row: int,
+    start: float,
+    duration: float,
+    /// The moment, on the timeline.
+    at: float,
+}
+
+/// Mimbre: the keys of every clip on the lanes, whether or not the clip is
+/// selected; the ruler's own diamonds are the selected clip's alone.
+export global LaneKeys {
+    in property <[LaneKeyData]> keys;
+    /// A diamond was pressed: its clip is the one to work on.
+    callback pressed(clip: string);
+}
+
 export global Backdrop {
     /// The active timeline's background.
     in property <BackdropData> timeline;

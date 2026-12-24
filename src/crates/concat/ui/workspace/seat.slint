@@ -102,6 +102,9 @@ export component Seat inherits Rectangle {
             y: 0;
             width: root.width;
             height: root.height;
+            // Mimbre: drawn once and kept while the timeline plays; see the
+            // lanes' own (lanes.slint).
+            cache-rendering-hint: Editor.playing;
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
@@ -262,6 +265,9 @@ export component Seat inherits Rectangle {
             y: 0;
             width: root.width;
             height: root.height;
+            // Mimbre: drawn once and kept while the timeline plays; see the
+            // lanes' own (lanes.slint).
+            cache-rendering-hint: Editor.playing;
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
@@ -420,6 +426,9 @@ export component Seat inherits Rectangle {
             y: 0;
             width: root.width;
             height: root.height;
+            // Mimbre: drawn once and kept while the timeline plays; see the
+            // lanes' own (lanes.slint).
+            cache-rendering-hint: Editor.playing;
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
@@ -468,6 +477,7 @@ export component Seat inherits Rectangle {
             record-level: Editor.record-level;
             reversible: Editor.reversible;
             playhead: Editor.playhead;
+            playing: Editor.playing;
             frame-rate: Editor.frame-rate;
             scroll-left: Editor.scroll-left;
             seconds-per-pixel: Editor.seconds-per-pixel;

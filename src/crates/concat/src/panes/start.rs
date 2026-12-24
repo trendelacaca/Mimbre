@@ -7,6 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
+use concat_doc::Tick;
+use concat_doc::commands::Command;
+use concat_doc::model::MediaId;
 use concat_host::projects;
 
 use crate::i18n::{t, tf};
@@ -48,6 +51,12 @@ pub enum StartMsg {
     OpenChosen(PathBuf),
     /// Make a project of a CapCut draft, picked from CapCut's drafts.
     ImportCapcut,
+    /// Mimbre: open a project of the old editor (`.edv`), picked from disk.
+    ImportEdv,
+    /// Mimbre: a vertical project of a replay, with Cámara arriba laid.
+    TwitchClip,
+    /// The replay the Clip de Twitch picker answered with.
+    TwitchClipChosen(PathBuf),
     OpenRecent(String),
     ForgetRecent(String),
     /// Show a project's folder in the file manager.
@@ -190,8 +199,8 @@ fn default_location() -> String {
 /// and on Linux it is called what the desktop's language calls it.
 fn location_on(desktop: Option<PathBuf>, home: impl Fn(&str) -> String) -> String {
     desktop
-        .map(|desktop| desktop.join("Concat").to_string_lossy().into_owned())
-        .unwrap_or_else(|| home("Desktop/Concat"))
+        .map(|desktop| desktop.join("Mimbre").to_string_lossy().into_owned())
+        .unwrap_or_else(|| home("Desktop/Mimbre"))
 }
 
 /// What an unnamed project is called, in the interface's language: the name
@@ -204,14 +213,19 @@ fn untitled() -> String {
 /// Whether `name` is one this sheet made up rather than one somebody
 /// typed: "Untitled project", or that with a number after it.
 fn is_untitled(name: &str) -> bool {
-    let untitled = untitled();
     let name = name.trim();
+    // Mimbre: the English name too - the sheet can be made before the
+    // interface's language is read, and a "Untitled project" would stick.
     name.is_empty()
-        || name == untitled.as_str()
-        || name
-            .strip_prefix(untitled.as_str())
-            .and_then(|rest| rest.strip_prefix(' '))
-            .is_some_and(|number| number.parse::<u32>().is_ok_and(|n| n >= 2))
+        || [untitled(), "Untitled project".to_owned()]
+            .iter()
+            .any(|untitled| {
+                name == untitled.as_str()
+                    || name
+                        .strip_prefix(untitled.as_str())
+                        .and_then(|rest| rest.strip_prefix(' '))
+                        .is_some_and(|number| number.parse::<u32>().is_ok_and(|n| n >= 2))
+            })
 }
 
 /// The first of "Untitled project", "Untitled project 2", ... whose folder
@@ -305,6 +319,34 @@ impl StartPane {
                     },
                 );
             }
+            StartMsg::ImportEdv => {
+                let title = t("start.importEdv");
+                crate::host::after_dialog(
+                    move || {
+                        platform::pick_files(&title, Some(("Mimbre (.edv)", &["edv"])))
+                            .and_then(|files| files.into_iter().next())
+                    },
+                    |studio, _, _, file| {
+                        studio.handle(crate::panes::Msg::Start(StartMsg::OpenChosen(file)));
+                    },
+                );
+            }
+            StartMsg::TwitchClip => {
+                let title = t("start.twitchClip");
+                crate::host::after_dialog(
+                    move || {
+                        platform::pick_files(
+                            &title,
+                            Some(("Video", &["mp4", "mkv", "mov", "webm", "flv", "avi"])),
+                        )
+                        .and_then(|files| files.into_iter().next())
+                    },
+                    |studio, _, _, file| {
+                        studio.handle(crate::panes::Msg::Start(StartMsg::TwitchClipChosen(file)));
+                    },
+                );
+            }
+            StartMsg::TwitchClipChosen(file) => self.twitch_clip(&file, studio),
             // Both of the grid's verbs report through the toast, as Open
             // does: the sheet is down while a card is pressed, and a notice
             // inside it would go unseen.
@@ -370,10 +412,11 @@ impl StartPane {
         if self.busy {
             return;
         }
-        if let Some(folder) = paths
-            .iter()
-            .find(|path| projects::is_project(path) || concat_host::capcut::is_draft(path))
-        {
+        if let Some(folder) = paths.iter().find(|path| {
+            projects::is_project(path)
+                || concat_host::capcut::is_draft(path)
+                || concat_host::edv::is_edv(path)
+        }) {
             self.dropped.clear();
             self.composing = false;
             Self::open_chosen(folder, &self.location, studio);
@@ -470,6 +513,10 @@ impl StartPane {
     /// project goes - and the draft itself is left as it was (#477).
     fn open_chosen(folder: &Path, location: &str, studio: &mut Studio) {
         let path = folder.to_string_lossy().into_owned();
+        if concat_host::edv::is_edv(folder) {
+            Self::import_edv(folder, studio);
+            return;
+        }
         if !projects::is_project(folder) && concat_host::capcut::is_draft(folder) {
             Self::import_capcut(folder, location, studio);
             return;
@@ -507,6 +554,116 @@ impl StartPane {
                     folder.display()
                 );
                 studio.notify(&tf("start.capcutImportFailed", &[&error]), true);
+            }
+        }
+    }
+
+    /// Mimbre: Clip de Twitch. A 1080×1920 project at 60 fps named after
+    /// the replay, where new projects go, with the replay on the main lane
+    /// and Cámara arriba laid on it: the camera on top, the game under it,
+    /// and Recortar y zoom open to frame the face. The watermark is left
+    /// to the person.
+    fn twitch_clip(&mut self, file: &Path, studio: &mut Studio) {
+        let location = if self.location.trim().is_empty() {
+            studio
+                .prefs
+                .last_project_location
+                .clone()
+                .unwrap_or_default()
+        } else {
+            self.location.clone()
+        };
+        if location.trim().is_empty() {
+            studio.notify(&t("start.chooseWhereProjectFolder"), true);
+            return;
+        }
+        let summary = match concat_host::media::probe(&file.to_string_lossy()) {
+            Ok(summary) => summary,
+            Err(error) => {
+                studio.notify(&error, true);
+                return;
+            }
+        };
+        let base = file
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().trim().to_owned())
+            .filter(|stem| !stem.is_empty())
+            .unwrap_or_else(|| t("start.twitchClip"));
+        let name = (1..)
+            .map(|n| {
+                if n == 1 {
+                    base.clone()
+                } else {
+                    format!("{base} {n}")
+                }
+            })
+            .find(|name| {
+                !Path::new(&location)
+                    .join(projects::folder_name(name))
+                    .exists()
+            })
+            .expect("a free name");
+        let opened = projects::create(&location, &name, 1080, 1920, 60, 1, [0, 0, 0, 255])
+            .and_then(|info| studio.open_project(info));
+        if let Err(error) = opened {
+            studio.notify(&error, true);
+            return;
+        }
+        let Some(media) = studio
+            .apply(Command::AddMedia {
+                media: summary.to_new_media(),
+            })
+            .and_then(|id| id.typed::<MediaId>())
+        else {
+            return;
+        };
+        // One lane for the replay; Cámara arriba makes the camera's.
+        let lanes = crate::doc_view::lanes(studio.doc());
+        let Some(lane) = lanes.first().copied() else {
+            return;
+        };
+        let spare: Vec<Command> = lanes[1..]
+            .iter()
+            .map(|lane| Command::RemoveTrack { lane: *lane })
+            .collect();
+        if !spare.is_empty() {
+            studio.apply(Command::Batch { commands: spare });
+        }
+        let Some(clip) = studio.apply_making(Command::AddClip {
+            media,
+            lane,
+            start: Tick::ZERO,
+            ripple: false,
+        }) else {
+            return;
+        };
+        studio.selection = vec![clip];
+        let _ = slint::invoke_from_event_loop(|| {
+            crate::host::Shell::with(|_, app| {
+                slint::ComponentHandle::global::<crate::ui::CropSheet>(&app).invoke_camera_top();
+            });
+        });
+    }
+
+    /// Mimbre: makes a project of the `.edv` at `file`, beside it, and
+    /// opens it.
+    fn import_edv(file: &Path, studio: &mut Studio) {
+        match concat_host::edv::import(file) {
+            Ok(import) => {
+                if let Err(error) = studio.open_project(import.project) {
+                    studio.notify(&error, true);
+                    return;
+                }
+                let said = if import.notes.is_empty() {
+                    t("start.edvImported")
+                } else {
+                    tf("start.edvImportedSome", &[&import.notes.len()])
+                };
+                studio.notify(&said, false);
+            }
+            Err(error) => {
+                log::error!("project: opening {} failed: {error}", file.display());
+                studio.notify(&tf("start.edvImportFailed", &[&error]), true);
             }
         }
     }
@@ -602,9 +759,9 @@ mod tests {
         let home = |name: &str| format!("/home/{name}");
         assert_eq!(
             PathBuf::from(location_on(Some(PathBuf::from("/desk")), home)),
-            Path::new("/desk").join("Concat")
+            Path::new("/desk").join("Mimbre")
         );
-        assert_eq!(location_on(None, home), "/home/Desktop/Concat");
+        assert_eq!(location_on(None, home), "/home/Desktop/Mimbre");
     }
 
     /// The next untitled name skips every folder already there, and starts

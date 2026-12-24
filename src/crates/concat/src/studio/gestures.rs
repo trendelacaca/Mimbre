@@ -7,6 +7,7 @@
 //! release would leave, by the same rules, so where a clip is drawn is
 //! where it lands.
 
+use super::gaps::{EdgeCut, trims};
 use super::*;
 
 /// How far a pressed clip must travel before it moves or trims.
@@ -25,6 +26,16 @@ fn shifted_starts(starts: &[Tick], shift: TickDur) -> Vec<Tick> {
     starts.iter().map(|start| *start + shift).collect()
 }
 
+/// Whether any of a clip falls in a span of the lanes; see
+/// `TimelinePane::shows`.
+fn shown_in(span: Option<(f32, f32)>, clip: &Item) -> bool {
+    crate::panes::timeline::TimelinePane::shows(
+        span,
+        doc_view::start_s(clip) as f32,
+        doc_view::len_s(clip) as f32,
+    )
+}
+
 impl Studio {
     // ── gestures ──
 
@@ -37,6 +48,7 @@ impl Studio {
         if self.lane_locked(clip.lane) {
             return;
         }
+        self.held_rows = self.rows_in_view();
         // Whatever the inspector still holds for the clip selected until
         // now lands before the selection moves: a commit flushed after the
         // change would look for it on the newly selected clip and lose it.
@@ -113,7 +125,24 @@ impl Studio {
             origins,
             lanes: self.lane_heights(),
             started: false,
+            new_lane: None,
         };
+    }
+
+    /// The clips the lanes hold a row for as the view stands.
+    fn rows_in_view(&self) -> std::collections::HashSet<String> {
+        let span = self.lanes.published_span();
+        self.clips()
+            .into_iter()
+            .filter(|(_, clip)| shown_in(span, clip))
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Whether the lanes are given a row for a clip: it is near the view,
+    /// or it was when the clip in hand was pressed.
+    pub(super) fn has_row(&self, span: Option<(f32, f32)>, id: &str, clip: &Item) -> bool {
+        shown_in(span, clip) || self.held_rows.contains(id)
     }
 
     /// The echo as the document would be after `command`, by the
@@ -122,6 +151,16 @@ impl Studio {
         let shown = doc_view::preview(&self.document, command)
             .unwrap_or_else(|| Doc::clone(&self.document));
         self.echo = Some(shown);
+    }
+
+    /// One edge of a clip trimmed, closing the gap where gaps are closed.
+    fn trim_closing(&self, item: ItemId, edge: TrimEdge, delta: TickDur) -> Command {
+        trims(
+            &self.document,
+            &[EdgeCut { item, edge, delta }],
+            self.close_up(),
+            &self.locked_lanes(),
+        )
     }
 
     /// The pointer moved: the echo follows it.
@@ -136,6 +175,7 @@ impl Studio {
             }
             *started = true;
         }
+        let mut wants_lane = None;
         match &gesture {
             Gesture::Move {
                 primary,
@@ -189,8 +229,58 @@ impl Studio {
                     })
                     .collect();
                 let ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
-                let command =
-                    doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids);
+                // Mimbre: past the top lane, or under the bottom one, the
+                // clips get a lane of their own there - a watermark goes
+                // over everything, whatever is under it.
+                let y = row_top(lanes, anchor.row) + pixels;
+                let total: f32 = lanes.iter().sum();
+                let one_lane = before.iter().all(|(_, item)| item.lane == before[0].1.lane);
+                let (first, last) = (
+                    lanes.first().copied().unwrap_or(40.0),
+                    lanes.last().copied().unwrap_or(40.0),
+                );
+                wants_lane = if !one_lane || before.is_empty() {
+                    None
+                } else if y < -0.45 * first {
+                    Some(false)
+                } else if y > total - 0.4 * last {
+                    Some(true)
+                } else {
+                    None
+                };
+                // Mimbre: over another picture they go in there, and until
+                // they are let go they are drawn over it.
+                let into = match wants_lane {
+                    None => self.landing(&moves),
+                    Some(_) => None,
+                };
+                let moves = match into {
+                    Some((room, moves)) if room.len > TickDur::ZERO => {
+                        self.hold_over(&moves);
+                        self.snap_guide.set(Some(doc_view::secs(room.at) as f32));
+                        if let Gesture::Move { new_lane, .. } = &mut gesture {
+                            *new_lane = None;
+                        }
+                        self.gesture = gesture;
+                        return;
+                    }
+                    Some((_, moves)) => moves,
+                    None => moves,
+                };
+                let command = match wants_lane {
+                    Some(bottom) => Command::MoveClipsToNewTrack {
+                        moves: moves
+                            .into_iter()
+                            .map(|wanted| ClipMove {
+                                lane: None,
+                                ..wanted
+                            })
+                            .collect(),
+                        bottom,
+                    },
+                    None => Command::MoveClips { moves },
+                };
+                let command = doc_view::sweep_strays(&self.document, command, &ids);
                 // The echo shows where the clips will land by the
                 // document's own rule, or back where they started when it
                 // would refuse the move.
@@ -212,8 +302,8 @@ impl Studio {
                 };
                 // The trim the release will make, previewed by the same
                 // rules: it stops at the neighbours, at the ends of the
-                // footage and at the shortest clip, and a magnetic one
-                // moves what follows instead.
+                // footage and at the shortest clip, and one that closes
+                // gaps moves what follows instead.
                 let (trim_edge, delta) = if edge == Edge::Start {
                     let at = self.snapped(start + seconds, threshold, &id);
                     (TrimEdge::Head, at - start)
@@ -223,13 +313,7 @@ impl Studio {
                 };
                 let command = doc_view::sweep_strays(
                     &self.document,
-                    Command::TrimClip {
-                        item,
-                        edge: trim_edge,
-                        delta: doc_view::dur(f64::from(delta)),
-                        // Magnetic: the lane closes behind the edge.
-                        ripple: self.prefs.magnetic,
-                    },
+                    self.trim_closing(item, trim_edge, doc_view::dur(f64::from(delta))),
                     &[item],
                 );
                 self.preview_edit(&command);
@@ -278,17 +362,23 @@ impl Studio {
             | Gesture::StageMask { .. }
             | Gesture::Paint { .. } => {}
         }
+        if let Gesture::Move { new_lane, .. } = &mut gesture {
+            *new_lane = wants_lane;
+        }
         self.gesture = gesture;
     }
 
     /// The pointer let go: the whole gesture becomes one command.
     pub fn clip_released(&mut self) {
+        self.held_rows.clear();
         let gesture = std::mem::replace(&mut self.gesture, Gesture::None);
         let Some(echo) = self.echo.take() else {
             return;
         };
         match gesture {
-            Gesture::Move { origins, .. } => {
+            Gesture::Move {
+                origins, new_lane, ..
+            } => {
                 let moves: Vec<ClipMove> = origins
                     .iter()
                     .filter_map(|origin| {
@@ -306,10 +396,29 @@ impl Studio {
                 // their own places is still an undo step and still a pass
                 // through the rules, which can put a clip elsewhere.
                 // https://github.com/jub0t/Concat/issues/247
-                if moved_any(&moves, |id| doc_view::item(self.committed(), id)) {
+                if let Some(bottom) = new_lane {
                     let ids: Vec<ItemId> = moves.iter().map(|wanted| wanted.item).collect();
-                    let command =
-                        doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids);
+                    let moves = moves
+                        .into_iter()
+                        .map(|wanted| ClipMove {
+                            lane: None,
+                            ..wanted
+                        })
+                        .collect();
+                    let command = doc_view::sweep_strays(
+                        &self.document,
+                        Command::MoveClipsToNewTrack { moves, bottom },
+                        &ids,
+                    );
+                    self.apply(command);
+                } else if moved_any(&moves, |id| doc_view::item(self.committed(), id)) {
+                    let ids: Vec<ItemId> = moves.iter().map(|wanted| wanted.item).collect();
+                    let into = self
+                        .landing(&moves)
+                        .and_then(|(room, moves)| self.landing_edit(room, moves));
+                    let command = into.unwrap_or_else(|| {
+                        doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids)
+                    });
                     self.apply(command);
                 }
             }
@@ -332,20 +441,19 @@ impl Studio {
                 if delta != TickDur::ZERO {
                     let command = doc_view::sweep_strays(
                         &self.document,
-                        Command::TrimClip {
-                            item: id,
-                            edge: match edge {
+                        // The gap closes behind the edge.
+                        // https://github.com/jub0t/Concat/issues/106
+                        self.trim_closing(
+                            id,
+                            match edge {
                                 Edge::Start => TrimEdge::Head,
                                 Edge::End => TrimEdge::Tail,
                             },
                             delta,
-                            // Magnetic: the lane closes behind the edge.
-                            // https://github.com/jub0t/Concat/issues/106
-                            ripple: self.prefs.magnetic,
-                        },
+                        ),
                         &[id],
                     );
-                    self.apply(command);
+                    self.apply_closing(command, &[id]);
                     // Trim follow: a magnetic head trim slides the clip back
                     // into the gap, and the playhead goes with its first
                     // frame.

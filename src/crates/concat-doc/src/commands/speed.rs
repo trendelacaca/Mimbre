@@ -131,6 +131,16 @@ pub(crate) fn window_limits(m: &Model, item: &Item) -> (Option<Tick>, Option<Tic
     let Some(length) = source_length(m, item) else {
         return (None, None);
     };
+    // Mimbre: a still has the same picture at every tick, so its window
+    // runs as far back as it is pulled - a watermark stretched over the
+    // whole video, from either end.
+    if let Content::Media(cut) = &item.content
+        && m.media
+            .get(cut.media)
+            .is_some_and(|file| file.kind == MediaKind::Image)
+    {
+        return (None, None);
+    }
     match map {
         TimeMap::Linear { src_in, speed } => {
             let (n, d) = (i64::from(speed.num()), i64::from(speed.den()));

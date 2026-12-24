@@ -248,19 +248,25 @@ impl CaptionsPane {
                         };
                         let look = subject.look;
                         let (base, font) = caption_base(studio);
-                        let cues: Vec<Cue> = segments
+                        // Mimbre: short pieces, written the way Tren writes them.
+                        let cues: Vec<Cue> = super::captions_mimbre::pieces(&segments)
                             .into_iter()
-                            .filter(|segment| !segment.text.trim().is_empty())
-                            .map(|segment| Cue {
+                            .map(|piece| Cue {
                                 start: doc_view::tick(
-                                    subject.start + segment.start / subject.speed,
+                                    subject.start + piece.start / subject.speed,
                                 ),
                                 len: doc_view::len(
-                                    ((segment.end - segment.start) / subject.speed).max(0.2),
+                                    ((piece.end - piece.start) / subject.speed).max(0.2),
                                 ),
-                                words: segment.text.trim().to_owned(),
+                                words: piece.text,
                             })
                             .collect();
+                        let span = cues.first().zip(cues.last()).map(|(first, last)| {
+                            (
+                                first.start.display_seconds(),
+                                last.start.display_seconds(),
+                            )
+                        });
                         let count = cues.len();
                         let commands: Vec<Command> = place_captions(cues, look, base.as_ref())
                             .into_iter()
@@ -278,6 +284,14 @@ impl CaptionsPane {
                             studio.apply(Command::Batch {
                                 commands: font.into_iter().chain(commands).collect(),
                             });
+                            // Mimbre: the look's bounce in and zoom out.
+                            if let Some((from, to)) = span {
+                                let moves =
+                                    super::captions_mimbre::motion_commands(studio, from, to);
+                                if !moves.is_empty() {
+                                    studio.apply(Command::Batch { commands: moves });
+                                }
+                            }
                             studio.notify(&tf("captions.addedCaptions", &[&count]), false);
                         }
                     }
@@ -469,10 +483,12 @@ impl CaptionsPane {
             chosen_with: studio.sole_selection(),
             model,
             // A code the list no longer has is heard instead.
+            // Mimbre: Spanish until another language is picked.
             language: studio
                 .prefs
                 .caption_language
                 .clone()
+                .or_else(|| Some(super::captions_mimbre::LANGUAGE.to_owned()))
                 .filter(|code| language_row(Some(code)) > 0),
             placement: 0,
             size: 1,
@@ -887,6 +903,7 @@ fn caption_base(studio: &Studio) -> (Option<Title>, Option<Command>) {
         .prefs
         .caption_style
         .as_deref()
+        .or(Some(super::captions_mimbre::STYLE))
         .filter(|id| *id != "default")
         .and_then(|id| studio.text_presets.iter().find(|preset| preset.id == id));
     match picked {
@@ -913,6 +930,7 @@ pub fn caption_style_id(studio: &Studio) -> &str {
         .prefs
         .caption_style
         .as_deref()
+        .or(Some(super::captions_mimbre::STYLE))
         .filter(|id| studio.text_presets.iter().any(|preset| preset.id == *id))
         .unwrap_or("default")
 }

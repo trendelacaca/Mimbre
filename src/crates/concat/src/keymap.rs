@@ -83,6 +83,11 @@ pub const ACTIONS: &[Action] = &[
         id: "select-same-kind",
         defaults: &["ctrl+shift+a"],
     },
+    // Mimbre: a quick zoom at the playhead that goes back.
+    Action {
+        id: "punch-in",
+        defaults: &["p"],
+    },
     Action {
         id: "copy",
         defaults: &["ctrl+c"],
@@ -217,6 +222,7 @@ pub fn name(id: &str) -> String {
         "redo" => i18n::t("studio.redo"),
         "select-all" => i18n::t("shortcuts.selectAll"),
         "select-same-kind" => i18n::t("shortcuts.selectSameKind"),
+        "punch-in" => i18n::t("punch.title"),
         "copy" => i18n::t("common.copy"),
         "paste" => i18n::t("studio.paste"),
         "duplicate" => i18n::t("studio.duplicate"),
