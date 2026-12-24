@@ -343,6 +343,25 @@ export global SnapGuide {
     in-out property <float> at: -1;
 }
 
+/// Mimbre: a moment on a clip that one or more of its numbers are keyed at.
+export struct LaneKeyData {
+    clip: string,
+    /// The clip's row, and where on the timeline it is.
+    row: int,
+    start: float,
+    duration: float,
+    /// The moment, on the timeline.
+    at: float,
+}
+
+/// Mimbre: the keys of every clip on the lanes, whether or not the clip is
+/// selected; the ruler's own diamonds are the selected clip's alone.
+export global LaneKeys {
+    in property <[LaneKeyData]> keys;
+    /// A diamond was pressed: its clip is the one to work on.
+    callback pressed(clip: string);
+}
+
 export global Backdrop {
     /// The active timeline's background.
     in property <BackdropData> timeline;

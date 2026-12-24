@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} diimpor; mulai sekarang ada di daftar font",
   "studio.frameSaved": "Bingkai disimpan ke {0}",
   "studio.freezeFrame": "Bekukan bingkai",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "Impor LUT",
   "studio.importMedia": "Impor media…",
   "studio.importedLutsFindThem": "{0} LUT diimpor; temukan di Penyesuaian › LUT",

@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} importée ; elle figure désormais dans la liste des polices",
   "studio.frameSaved": "Image enregistrée dans {0}",
   "studio.freezeFrame": "Arrêt sur image",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "Importer une LUT",
   "studio.importMedia": "Importer des médias…",
   "studio.importedLutsFindThem": "{0} LUT importée(s) ; vous les trouverez sous Ajustements › LUT",

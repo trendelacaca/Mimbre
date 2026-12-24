@@ -4,6 +4,14 @@
 
 use super::*;
 
+/// How long after a publish of the playhead the next is still taken to be
+/// on its way: past the gap between two frames at 24 a second.
+const HEAD_GAP: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How often the lanes and the inspector are published while something
+/// plays; see [`Studio::publish_played`].
+const LANES_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
 impl Studio {
     // ── notices ──
 
@@ -214,6 +222,77 @@ impl Studio {
             .set_preview_frame(self.monitor.image.clone());
     }
 
+    /// What moves with the playhead, and nothing else: the frame, where the
+    /// playhead is, what the stage outlines and the meters.
+    ///
+    /// Mimbre: Slint redraws the whole window for any change, so all of it
+    /// goes in one publish - the playhead at its own beat, the frame at the
+    /// decoder's and the meters at theirs were three redraws for a picture.
+    pub fn publish_head(&self, app: &App, models: &Models) {
+        self.head_at.set(Some(std::time::Instant::now()));
+        let editor = app.global::<Editor>();
+        let doc = self.doc();
+        // What is under the playhead. The topmost picture wins, the way the
+        // compositor stacks them: the lanes come bottom first, so the last
+        // one found.
+        let showing = doc_view::items(doc)
+            .into_iter()
+            .filter(|(_, clip)| {
+                self.kind(clip).is_visual()
+                    && doc_view::drawn_at(doc, clip, f64::from(self.playhead))
+            })
+            .map(|(_, clip)| clip)
+            .last();
+        // A picture from the bin on the monitor is shown whatever is under
+        // the timeline's playhead: in a new project there is nothing, and
+        // its frame was decoded and then hidden (#464).
+        let source = self
+            .source
+            .as_ref()
+            .filter(|source| source.kind != model::MediaKind::Audio);
+        editor.set_has_picture(source.is_some() || showing.is_some());
+        editor.set_preview_clip_name(
+            source
+                .map(|source| source.name.as_str())
+                .or(showing.map(|clip| clip.name.as_str()))
+                .unwrap_or_default()
+                .into(),
+        );
+        self.publish_frame(app);
+        sync(&models.stage, self.stage_items());
+        sync(&models.guides, self.stage_guides.clone());
+        editor.set_playhead(self.playhead);
+        // How far into the selected clip the playhead is, 0 to 1 of it.
+        app.global::<KeyEditor>().set_at(
+            self.sole_selection()
+                .and_then(|id| self.clip(&id))
+                .map_or(0.0, |clip| {
+                    let at = doc_view::content_at(clip, doc_view::tick(f64::from(self.playhead)));
+                    doc_view::share_of(clip, at) as f32
+                }),
+        );
+        self.meters.publish(app);
+    }
+
+    /// Whether [`Studio::publish_head`] is running often enough that what
+    /// has a beat of its own can leave its change for the next one.
+    pub fn head_flows(&self) -> bool {
+        self.playing && self.head_at.get().is_some_and(|at| at.elapsed() < HEAD_GAP)
+    }
+
+    /// The publish of a playing timeline. The lanes and the inspector do not
+    /// change with the playhead but for a few readouts - a keyed value, what
+    /// the tray can do to the clip under it - and those are read a few times
+    /// a second, not sixty.
+    pub fn publish_played(&self, app: &App, models: &Models) {
+        let fresh = |at: std::time::Instant| at.elapsed() < LANES_EVERY;
+        if self.lanes_at.get().is_some_and(fresh) {
+            self.publish_head(app, models);
+        } else {
+            self.publish_lanes(app, models);
+        }
+    }
+
     /// The timeline and the readouts that follow it: what runs on every
     /// event of a scrub, a drag, a trim or a knob.
     /// Mimbre: the magnet's line, only while something is being moved,
@@ -229,6 +308,7 @@ impl Studio {
     }
 
     pub fn publish_lanes(&self, app: &App, models: &Models) {
+        self.lanes_at.set(Some(std::time::Instant::now()));
         self.publish_snap_guide(app);
         let editor = app.global::<Editor>();
         let beats = self.beats_shown();
@@ -289,7 +369,8 @@ impl Studio {
         );
 
         // Only the clips near the view: what the lanes show plus a screen
-        // either side; see `TimelinePane::published_span`.
+        // either side; see `TimelinePane::published_span`. The ones that
+        // were near it when a clip was pressed too; see `held_rows`.
         let span = self.lanes.published_span();
         let picked = self
             .selected_transition()
@@ -300,13 +381,7 @@ impl Studio {
             &models.clips,
             self.clips()
                 .into_iter()
-                .filter(|(_, clip)| {
-                    crate::panes::timeline::TimelinePane::shows(
-                        span,
-                        doc_view::start_s(clip) as f32,
-                        doc_view::len_s(clip) as f32,
-                    )
-                })
+                .filter(|(id, clip)| self.has_row(span, id, clip))
                 .map(|(id, clip)| {
                     let kind = self.kind(clip);
                     let wave = if matches!(kind, Kind::Audio | Kind::Video) {
@@ -350,43 +425,13 @@ impl Studio {
                 .collect(),
         );
 
-        // What is under the playhead. The topmost picture wins, the way the
-        // compositor stacks them: the lanes come bottom first, so the last
-        // one found.
-        let playhead = doc_view::tick(f64::from(self.playhead));
-        let showing = doc_view::items(doc)
-            .into_iter()
-            .filter(|(_, clip)| {
-                self.kind(clip).is_visual()
-                    && clip.start <= playhead
-                    && playhead < doc_view::end(clip)
-            })
-            .map(|(_, clip)| clip)
-            .last();
-        // A picture from the bin on the monitor is shown whatever is under
-        // the timeline's playhead: in a new project there is nothing, and
-        // its frame was decoded and then hidden (#464).
-        let source = self
-            .source
-            .as_ref()
-            .filter(|source| source.kind != model::MediaKind::Audio);
-        editor.set_has_picture(source.is_some() || showing.is_some());
+        self.publish_head(app, models);
         editor.set_see_through(
             doc_view::sequence(doc).is_some_and(|sequence| sequence.frame.canvas.a < 255),
-        );
-        editor.set_preview_clip_name(
-            source
-                .map(|source| source.name.as_str())
-                .or(showing.map(|clip| clip.name.as_str()))
-                .unwrap_or_default()
-                .into(),
         );
         editor.set_preview_duration(self.duration());
         editor.set_playhead_free(!self.prefs.playhead_stops_at_end);
         editor.set_playing(self.playing);
-        self.publish_frame(app);
-        sync(&models.stage, self.stage_items());
-        sync(&models.guides, self.stage_guides.clone());
         let (path, width, erase) = self.stroke_overlay();
         editor.set_stroke_path(path.into());
         editor.set_stroke_width(width);
@@ -438,15 +483,6 @@ impl Studio {
             self.key_editor_rows(),
             same_key_row,
         );
-        // How far into the selected clip the playhead is, 0 to 1 of it.
-        app.global::<KeyEditor>().set_at(
-            self.sole_selection()
-                .and_then(|id| self.clip(&id))
-                .map_or(0.0, |clip| {
-                    let at = doc_view::content_at(clip, doc_view::tick(f64::from(self.playhead)));
-                    doc_view::share_of(clip, at) as f32
-                }),
-        );
         self.publish_speed_ramp(app, models);
         let rows = self.key_rows();
         keys.set_available(!rows.is_empty());
@@ -487,8 +523,8 @@ impl Studio {
             .position(|id| Some(*id) == doc_view::showing(doc))
             .unwrap_or(0);
         editor.set_timeline_current_tab(active as i32);
-        editor.set_playhead(self.playhead);
         sync(&models.key_marks, self.key_marks());
+        sync(&models.lane_keys, self.lane_keys());
         editor.set_scroll_left(self.lanes.scroll_left);
         editor.set_seconds_per_pixel(self.lanes.seconds_per_pixel);
         editor.set_duration_seconds(self.duration());

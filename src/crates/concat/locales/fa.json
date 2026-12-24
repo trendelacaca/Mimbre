@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} وارد شد؛ از این پس در فهرست قلم‌ها است",
   "studio.frameSaved": "فریم در {0} ذخیره شد",
   "studio.freezeFrame": "فریز فریم",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "وارد کردن LUT",
   "studio.importMedia": "وارد کردن رسانه…",
   "studio.importedLutsFindThem": "{0} LUT وارد شد؛ آن‌ها را در تنظیمات رنگ › LUTها پیدا کنید",

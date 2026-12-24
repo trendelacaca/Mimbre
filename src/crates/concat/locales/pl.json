@@ -895,6 +895,8 @@
   "studio.fontImported": "Zaimportowano {0}; od teraz jest na liście czcionek",
   "studio.frameSaved": "Zapisano klatkę w {0}",
   "studio.freezeFrame": "Stopklatka",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "Importuj LUT",
   "studio.importMedia": "Importuj multimedia…",
   "studio.importedLutsFindThem": "Zaimportowane tablice LUT: {0}; znajdziesz je w sekcji Korekty › Tablice LUT",

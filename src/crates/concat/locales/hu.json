@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} importálva; mostantól a betűtípusok listájában van",
   "studio.frameSaved": "A képkocka mentve ide: {0}",
   "studio.freezeFrame": "Kimerevítés",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "LUT importálása",
   "studio.importMedia": "Média importálása…",
   "studio.importedLutsFindThem": "{0} LUT importálva; a Korrekciók › LUT-ok alatt találod őket",

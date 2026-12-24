@@ -24,9 +24,11 @@ changes, all marked `Concat:` in the source:
   desk's ClearType settings (on or off, RGB or BGR), so its text is drawn
   with ClearType as the system's own is. A texture rendered to stays
   greyscale.
-- `itemrenderer.rs`, `create_layer_target`: a layer's surface is created with
-  default props, so text in a transparent, cached layer is greyscale
-  rather than inheriting the window's subpixel order.
+- `itemrenderer.rs`, `create_layer_target`: a cached layer's surface is
+  created with the window's own props, so the text of a pane that is kept
+  as a picture while the timeline plays (`cache-rendering-hint`) looks the
+  same as it does drawn straight onto the window. Every element with that
+  hint has an opaque background under its text; one without would fringe.
 
 And one for Android, marked the same way:
 

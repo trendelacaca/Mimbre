@@ -21,6 +21,83 @@ fn write_number(clip: &mut Item, property: KeyProperty, value: f64, at: Tick) {
     doc_view::write_at(doc_view::animated_mut(clip, property), value, at);
 }
 
+/// An edge of a picture being sized on the stage: where it was at the
+/// press and the line across from it that stays put, in fractions of the
+/// frame, whose length that way is `extent` pixels.
+struct HeldEdge {
+    /// It runs up the frame: a left or a right one.
+    vertical: bool,
+    pivot: f64,
+    /// From the pivot to the edge at the press.
+    reach: f64,
+    extent: f64,
+}
+
+impl HeldEdge {
+    fn new(vertical: bool, edge: f64, pivot: f64, extent: u32) -> Self {
+        Self {
+            vertical,
+            pivot,
+            reach: edge - pivot,
+            extent: f64::from(extent),
+        }
+    }
+
+    /// Whether it moves as the picture is sized: an edge on the pivot stays.
+    fn moves(&self) -> bool {
+        self.reach.abs() * self.extent >= 1.0
+    }
+
+    /// How far it is from `target` with the picture sized by `k`, in pixels.
+    fn distance(&self, k: f64, target: f64) -> f64 {
+        (self.pivot + self.reach * k - target).abs() * self.extent
+    }
+}
+
+/// The size nearest `k`, a factor of the one at the press, that lands an
+/// edge on a line within `pull` pixels of it - or `k` where none is - and
+/// a guide on every line an edge is then on.
+fn snap_edges(
+    edges: &[HeldEdge],
+    xs: &[f64],
+    ys: &[f64],
+    k: f64,
+    pull: f64,
+) -> (f64, Vec<StageGuideData>) {
+    let pairs: Vec<(&HeldEdge, f64)> = edges
+        .iter()
+        .filter(|edge| edge.moves())
+        .flat_map(|edge| {
+            let targets = if edge.vertical { xs } else { ys };
+            targets.iter().map(move |target| (edge, *target))
+        })
+        .collect();
+    let landed = pairs
+        .iter()
+        .map(|(edge, target)| {
+            (
+                edge.distance(k, *target),
+                (target - edge.pivot) / edge.reach,
+            )
+        })
+        .filter(|(distance, landed)| *distance < pull && *landed > 0.0)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((_, k)) = landed else {
+        return (k, Vec::new());
+    };
+    let mut guides: Vec<StageGuideData> = Vec::new();
+    for (edge, target) in pairs {
+        let guide = StageGuideData {
+            vertical: edge.vertical,
+            at: target as f32,
+        };
+        if edge.distance(k, target) < 0.5 && !guides.contains(&guide) {
+            guides.push(guide);
+        }
+    }
+    (k, guides)
+}
+
 impl Studio {
     // ── the stage ──
     //
@@ -149,7 +226,6 @@ impl Studio {
     /// hold it.
     pub(super) fn stage_clips(&self) -> Vec<(String, &Item)> {
         let doc = self.doc();
-        let playhead = doc_view::tick(f64::from(self.playhead));
         // The lanes come bottom first, and each lane's items in time
         // order, so the stack's order is the order they come in.
         doc_view::items(doc)
@@ -157,8 +233,7 @@ impl Studio {
             .filter(|(_, clip)| {
                 self.kind(clip).is_visual()
                     && doc_view::lane(doc, clip.lane).is_some_and(|lane| lane.visible)
-                    && clip.start <= playhead
-                    && playhead < doc_view::end(clip)
+                    && doc_view::drawn_at(doc, clip, f64::from(self.playhead))
             })
             .map(|(id, clip)| (id.to_string(), clip))
             .collect()
@@ -425,6 +500,24 @@ impl Studio {
         best
     }
 
+    /// The lines a picture on the stage pulls to, down the frame and across
+    /// it: the frame's own edges and middle, and those of every picture
+    /// showing but the ones in `held`.
+    fn stage_targets(&self, held: &[&str]) -> (Vec<f64>, Vec<f64>) {
+        let mut xs = vec![0.0, 0.5, 1.0];
+        let mut ys = vec![0.0, 0.5, 1.0];
+        for (id, clip) in self.stage_clips() {
+            if held.contains(&id.as_str()) {
+                continue;
+            }
+            let footprint = self.footprint(clip);
+            let (hw, hh) = footprint.half_bounds(self.output_size());
+            xs.extend([footprint.cx - hw, footprint.cx, footprint.cx + hw]);
+            ys.extend([footprint.cy - hh, footprint.cy, footprint.cy + hh]);
+        }
+        (xs, ys)
+    }
+
     /// A press on a grip of `id`'s box: a corner scales, the handle above
     /// turns. Both work about the picture's centre, in frame pixels.
     pub fn stage_grip_pressed(&mut self, id: &str, grip: i32, x: f32, y: f32) {
@@ -661,19 +754,9 @@ impl Studio {
                         let (hw, hh) = self.footprint(clip).half_bounds(frame);
                         let cx = 0.5 + origin.offset_x + dx;
                         let cy = 0.5 + origin.offset_y + dy;
-                        // The frame's own lines, then every picture that is
-                        // staying put.
-                        let mut xs = vec![0.0, 0.5, 1.0];
-                        let mut ys = vec![0.0, 0.5, 1.0];
-                        for (other_id, other) in self.stage_clips() {
-                            if origins.iter().any(|origin| origin.clip == other_id) {
-                                continue;
-                            }
-                            let footprint = self.footprint(other);
-                            let (ow, oh) = footprint.half_bounds(frame);
-                            xs.extend([footprint.cx - ow, footprint.cx, footprint.cx + ow]);
-                            ys.extend([footprint.cy - oh, footprint.cy, footprint.cy + oh]);
-                        }
+                        let held: Vec<&str> =
+                            origins.iter().map(|origin| origin.clip.as_str()).collect();
+                        let (xs, ys) = self.stage_targets(&held);
                         if let Some((shift, at)) =
                             Self::stage_snap([cx - hw, cx, cx + hw], &xs, pull / f64::from(width))
                         {
@@ -732,52 +815,19 @@ impl Studio {
                     // sets the size, not the place: the scale that lands the
                     // nearest edge on its target, when one is inside reach.
                     let pull = 0.01 * f64::from(width.max(height));
-                    let frame = (width, height);
                     let (cx, cy) = (centre.0 / f64::from(width), centre.1 / f64::from(height));
-                    let mut xs = vec![0.0, 0.5, 1.0];
-                    let mut ys = vec![0.0, 0.5, 1.0];
-                    for (other_id, other) in self.stage_clips() {
-                        if other_id == *clip {
-                            continue;
-                        }
-                        let footprint = self.footprint(other);
-                        let (ow, oh) = footprint.half_bounds(frame);
-                        xs.extend([footprint.cx - ow, footprint.cx, footprint.cx + ow]);
-                        ys.extend([footprint.cy - oh, footprint.cy, footprint.cy + oh]);
-                    }
+                    let (xs, ys) = self.stage_targets(&[clip.as_str()]);
                     // Four edges, each where it was at the press, moved
                     // away from the anchor as the scale grows.
                     let edges = [
-                        (cx - half.0, ax, &xs, true, width),
-                        (cx + half.0, ax, &xs, true, width),
-                        (cy - half.1, ay, &ys, false, height),
-                        (cy + half.1, ay, &ys, false, height),
+                        HeldEdge::new(true, cx - half.0, ax, width),
+                        HeldEdge::new(true, cx + half.0, ax, width),
+                        HeldEdge::new(false, cy - half.1, ay, height),
+                        HeldEdge::new(false, cy + half.1, ay, height),
                     ];
-                    let mut best: Option<(f64, f64, bool, f64)> = None;
-                    for (start, pivot, targets, vertical, extent) in edges {
-                        let reach = start - pivot;
-                        if reach.abs() * f64::from(extent) < 1.0 {
-                            continue;
-                        }
-                        let edge = pivot + reach * next / scale;
-                        for &target in targets.iter() {
-                            let distance = (target - edge).abs() * f64::from(extent);
-                            let k = (target - pivot) / reach;
-                            if distance < pull
-                                && k > 0.0
-                                && best.is_none_or(|(held, ..)| distance < held)
-                            {
-                                best = Some((distance, scale * k, vertical, target));
-                            }
-                        }
-                    }
-                    if let Some((_, snapped, vertical, at)) = best {
-                        next = snapped;
-                        self.stage_guides.push(StageGuideData {
-                            vertical,
-                            at: at as f32,
-                        });
-                    }
+                    let (k, guides) = snap_edges(&edges, &xs, &ys, next / scale, pull);
+                    next = scale * k;
+                    self.stage_guides = guides;
                 }
                 let next = next.clamp(0.05, 8.0);
                 let k = next / scale.max(1e-6);
@@ -819,6 +869,28 @@ impl Studio {
                     next = (next * 20.0).round() / 20.0;
                 }
                 let across = *across;
+                self.stage_guides.clear();
+                // Mimbre: the held edge pulls to the lines a corner pulls
+                // to, the other pictures' edges among them. A turned
+                // picture's edge lies along none of them.
+                if self.lanes.snap && *stretch > 0.0 && (rotation % 360.0).abs() < 0.5 {
+                    let pull = 0.01 * f64::from(width.max(height));
+                    let (middle, pivot, extent) = if across {
+                        (centre.0, anchor.0, width)
+                    } else {
+                        (centre.1, anchor.1, height)
+                    };
+                    let edge = HeldEdge::new(
+                        across,
+                        (2.0 * middle - pivot) / f64::from(extent),
+                        pivot / f64::from(extent),
+                        extent,
+                    );
+                    let (xs, ys) = self.stage_targets(&[clip.as_str()]);
+                    let (k, guides) = snap_edges(&[edge], &xs, &ys, next / stretch, pull);
+                    next = stretch * k;
+                    self.stage_guides = guides;
+                }
                 let k = next.clamp(0.01, 10.0) / stretch.max(1e-6);
                 let moved = (
                     (offset.0
@@ -1114,5 +1186,60 @@ impl Studio {
                 self.apply(Command::Batch { commands });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 1000 px wide frame, a picture held by its right edge: from the
+    /// middle of the frame, where its left edge stays put, to 0.7.
+    fn right_edge() -> HeldEdge {
+        HeldEdge::new(true, 0.7, 0.5, 1000)
+    }
+
+    #[test]
+    fn an_edge_lands_on_the_line_it_comes_near() {
+        // Sized by 1.98 the edge is at 0.896, 4 px short of a line at 0.9.
+        let (k, guides) = snap_edges(&[right_edge()], &[0.0, 0.9, 1.0], &[], 1.98, 8.0);
+        assert!((0.5 + 0.2 * k - 0.9).abs() < 1e-9);
+        assert_eq!(
+            guides,
+            [StageGuideData {
+                vertical: true,
+                at: 0.9
+            }]
+        );
+    }
+
+    #[test]
+    fn an_edge_far_from_every_line_goes_where_the_hand_says() {
+        let (k, guides) = snap_edges(&[right_edge()], &[0.0, 0.9, 1.0], &[0.8], 1.5, 8.0);
+        assert_eq!(k, 1.5);
+        assert!(guides.is_empty(), "a row's line is nothing to a side");
+    }
+
+    #[test]
+    fn the_nearest_line_wins_and_every_line_landed_on_is_shown() {
+        let edges = [right_edge(), HeldEdge::new(false, 0.6, 0.5, 1000)];
+        // Sized by 2: the side at 0.9, the bottom at 0.7. The bottom is
+        // 1 px from its line, the side 6 px from its own; landing the
+        // bottom leaves the side off, and only the bottom is marked.
+        let (k, guides) = snap_edges(&edges, &[0.906], &[0.701], 2.0, 8.0);
+        assert!((0.5 + 0.1 * k - 0.701).abs() < 1e-9);
+        assert_eq!(guides.len(), 1);
+        assert!(!guides[0].vertical);
+        // With both on a line at one size, both are marked.
+        let (_, guides) = snap_edges(&edges, &[0.902], &[0.701], 2.0, 8.0);
+        assert_eq!(guides.len(), 2);
+    }
+
+    #[test]
+    fn an_edge_on_the_pivot_does_not_pull() {
+        let still = HeldEdge::new(true, 0.5, 0.5, 1000);
+        let (k, guides) = snap_edges(&[still], &[0.501], &[], 1.2, 8.0);
+        assert_eq!(k, 1.2);
+        assert!(guides.is_empty());
     }
 }

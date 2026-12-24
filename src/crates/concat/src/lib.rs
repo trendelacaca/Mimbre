@@ -54,6 +54,7 @@ mod close_gate_tests;
 mod panes;
 mod prefs;
 mod presets;
+mod redraws;
 mod smoke_export;
 mod source;
 mod speed_ramp;
@@ -443,6 +444,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The base fonts, so the preset cards can be drawn in them.
     fonts::register();
     let app = App::new()?;
+    redraws::watch(app.window());
     app.set_macos(platform::MACOS);
     // The launch screen's version line.
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
@@ -632,6 +634,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         ramp.set_selected(ModelRc::from(models.curve_selected.clone()));
         ramp.set_preset_names(ModelRc::from(models.preset_labels.clone()));
         editor.set_key_marks(ModelRc::from(models.key_marks.clone()));
+        app.global::<LaneKeys>()
+            .set_keys(ModelRc::from(models.lane_keys.clone()));
         app.global::<Library>()
             .set_views(ModelRc::from(models.library_views.clone()));
         editor.set_menu_items(ModelRc::from(models.menu.clone()));
@@ -1325,6 +1329,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
 
     // ── the view ──
+    app.global::<LaneKeys>()
+        .on_pressed(on_lanes!(|state, clip: SharedString| {
+            state.key_pressed(&clip);
+        }));
     editor.on_key_mark_moved(on_lanes!(|state, from: f32, to: f32| {
         state.move_keys_at(from, to);
     }));

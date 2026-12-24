@@ -7,6 +7,7 @@
 //! release would leave, by the same rules, so where a clip is drawn is
 //! where it lands.
 
+use super::gaps::{EdgeCut, trims};
 use super::*;
 
 /// How far a pressed clip must travel before it moves or trims.
@@ -25,6 +26,16 @@ fn shifted_starts(starts: &[Tick], shift: TickDur) -> Vec<Tick> {
     starts.iter().map(|start| *start + shift).collect()
 }
 
+/// Whether any of a clip falls in a span of the lanes; see
+/// `TimelinePane::shows`.
+fn shown_in(span: Option<(f32, f32)>, clip: &Item) -> bool {
+    crate::panes::timeline::TimelinePane::shows(
+        span,
+        doc_view::start_s(clip) as f32,
+        doc_view::len_s(clip) as f32,
+    )
+}
+
 impl Studio {
     // ── gestures ──
 
@@ -37,6 +48,7 @@ impl Studio {
         if self.lane_locked(clip.lane) {
             return;
         }
+        self.held_rows = self.rows_in_view();
         // Whatever the inspector still holds for the clip selected until
         // now lands before the selection moves: a commit flushed after the
         // change would look for it on the newly selected clip and lose it.
@@ -117,12 +129,38 @@ impl Studio {
         };
     }
 
+    /// The clips the lanes hold a row for as the view stands.
+    fn rows_in_view(&self) -> std::collections::HashSet<String> {
+        let span = self.lanes.published_span();
+        self.clips()
+            .into_iter()
+            .filter(|(_, clip)| shown_in(span, clip))
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Whether the lanes are given a row for a clip: it is near the view,
+    /// or it was when the clip in hand was pressed.
+    pub(super) fn has_row(&self, span: Option<(f32, f32)>, id: &str, clip: &Item) -> bool {
+        shown_in(span, clip) || self.held_rows.contains(id)
+    }
+
     /// The echo as the document would be after `command`, by the
     /// document's own rules; the document as it is when they refuse it.
     fn preview_edit(&mut self, command: &Command) {
         let shown = doc_view::preview(&self.document, command)
             .unwrap_or_else(|| Doc::clone(&self.document));
         self.echo = Some(shown);
+    }
+
+    /// One edge of a clip trimmed, closing the gap where gaps are closed.
+    fn trim_closing(&self, item: ItemId, edge: TrimEdge, delta: TickDur) -> Command {
+        trims(
+            &self.document,
+            &[EdgeCut { item, edge, delta }],
+            self.close_up(),
+            &self.locked_lanes(),
+        )
     }
 
     /// The pointer moved: the echo follows it.
@@ -245,8 +283,8 @@ impl Studio {
                 };
                 // The trim the release will make, previewed by the same
                 // rules: it stops at the neighbours, at the ends of the
-                // footage and at the shortest clip, and a magnetic one
-                // moves what follows instead.
+                // footage and at the shortest clip, and one that closes
+                // gaps moves what follows instead.
                 let (trim_edge, delta) = if edge == Edge::Start {
                     let at = self.snapped(start + seconds, threshold, &id);
                     (TrimEdge::Head, at - start)
@@ -256,13 +294,7 @@ impl Studio {
                 };
                 let command = doc_view::sweep_strays(
                     &self.document,
-                    Command::TrimClip {
-                        item,
-                        edge: trim_edge,
-                        delta: doc_view::dur(f64::from(delta)),
-                        // Magnetic: the lane closes behind the edge.
-                        ripple: self.prefs.magnetic,
-                    },
+                    self.trim_closing(item, trim_edge, doc_view::dur(f64::from(delta))),
                     &[item],
                 );
                 self.preview_edit(&command);
@@ -319,6 +351,7 @@ impl Studio {
 
     /// The pointer let go: the whole gesture becomes one command.
     pub fn clip_released(&mut self) {
+        self.held_rows.clear();
         let gesture = std::mem::replace(&mut self.gesture, Gesture::None);
         let Some(echo) = self.echo.take() else {
             return;
@@ -385,20 +418,19 @@ impl Studio {
                 if delta != TickDur::ZERO {
                     let command = doc_view::sweep_strays(
                         &self.document,
-                        Command::TrimClip {
-                            item: id,
-                            edge: match edge {
+                        // The gap closes behind the edge.
+                        // https://github.com/jub0t/Concat/issues/106
+                        self.trim_closing(
+                            id,
+                            match edge {
                                 Edge::Start => TrimEdge::Head,
                                 Edge::End => TrimEdge::Tail,
                             },
                             delta,
-                            // Magnetic: the lane closes behind the edge.
-                            // https://github.com/jub0t/Concat/issues/106
-                            ripple: self.prefs.magnetic,
-                        },
+                        ),
                         &[id],
                     );
-                    self.apply(command);
+                    self.apply_closing(command, &[id]);
                     // Trim follow: a magnetic head trim slides the clip back
                     // into the gap, and the playhead goes with its first
                     // frame.

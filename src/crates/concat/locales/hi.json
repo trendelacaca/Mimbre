@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} इंपोर्ट हुआ; अब से यह फ़ॉन्ट सूची में है",
   "studio.frameSaved": "फ़्रेम {0} में सेव हुआ",
   "studio.freezeFrame": "फ़्रीज़ फ़्रेम",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "LUT इंपोर्ट करें",
   "studio.importMedia": "मीडिया इंपोर्ट करें…",
   "studio.importedLutsFindThem": "{0} LUT इंपोर्ट हुए; ये एडजस्टमेंट › LUTs में मिलेंगे",

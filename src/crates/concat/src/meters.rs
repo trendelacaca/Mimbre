@@ -99,6 +99,7 @@ impl Studio {
                     let mut studio = shell.studio.borrow_mut();
                     let rolling = studio.rolling();
                     let shown = studio.meters_shown();
+                    let flows = studio.head_flows();
                     let (left, right) = studio.host.playback.take_levels();
                     let feed = &mut studio.meters;
                     if !shown {
@@ -114,7 +115,12 @@ impl Studio {
                     feed.left.tick(left, TICK.as_secs_f32());
                     feed.right.tick(right, TICK.as_secs_f32());
                     feed.clipped |= left >= 1.0 || right >= 1.0;
-                    feed.publish(&app);
+                    // Playing, the next frame's publish takes the bars with
+                    // it: on their own they are one more redraw of the whole
+                    // window, thirty times a second.
+                    if !flows {
+                        feed.publish(&app);
+                    }
                     if !rolling && feed.left.quiet() && feed.right.quiet() {
                         feed.timer.stop();
                     }
@@ -130,7 +136,8 @@ impl MeterFeed {
         self.publish(app);
     }
 
-    fn publish(&self, app: &crate::ui::App) {
+    /// Puts the bars, their held peaks and the clip light on the window.
+    pub fn publish(&self, app: &crate::ui::App) {
         let meters = app.global::<Meters>();
         meters.set_left(self.left.shown);
         meters.set_right(self.right.shown);

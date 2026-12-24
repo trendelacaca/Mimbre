@@ -895,6 +895,8 @@
   "studio.fontImported": "นำเข้า {0} แล้ว จากนี้จะอยู่ในรายการฟอนต์",
   "studio.frameSaved": "บันทึกเฟรมไปที่ {0} แล้ว",
   "studio.freezeFrame": "หยุดเฟรม",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "นำเข้า LUT",
   "studio.importMedia": "นำเข้าสื่อ…",
   "studio.importedLutsFindThem": "นำเข้า {0} LUT แล้ว ดูได้ที่การปรับแต่ง › LUT ทั้งหมด",

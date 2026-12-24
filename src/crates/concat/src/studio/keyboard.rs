@@ -291,14 +291,16 @@ impl Studio {
             "delete" | "ripple-delete" => {
                 let whole =
                     self.selection.len() > 1 && self.selection.iter().any(|held| held == id);
-                let ripple = action == "ripple-delete" || self.prefs.magnetic();
-                if whole {
-                    self.remove_selected(ripple);
+                let asked = action == "ripple-delete";
+                let how = if asked {
+                    self.close_up_asked()
                 } else {
-                    self.apply(Command::RemoveClips {
-                        items: vec![item_id],
-                        ripple,
-                    });
+                    self.close_up()
+                };
+                if whole {
+                    self.remove_selected(how, asked);
+                } else {
+                    self.remove_items(vec![item_id], how, asked);
                 }
                 self.menu_target = None;
             }

@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} を読み込みました。これ以降フォント一覧に表示されます",
   "studio.frameSaved": "フレームを {0} に保存しました",
   "studio.freezeFrame": "フリーズフレーム",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "LUT を読み込む",
   "studio.importMedia": "メディアを読み込む…",
   "studio.importedLutsFindThem": "{0} 個の LUT を読み込みました。「調整 › LUT 一覧」にあります",

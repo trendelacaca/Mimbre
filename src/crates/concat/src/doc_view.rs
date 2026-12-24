@@ -273,6 +273,18 @@ pub fn end(item: &Item) -> Tick {
     item.start + item.len
 }
 
+/// Whether an item is in the picture the monitor draws for `seconds`: both
+/// its edges and the moment are rounded to the frame, as the renderer
+/// rounds them. Compared as they are, a playhead put on a cut was a hair
+/// before the item starting there, and what was on the monitor could not
+/// be pressed.
+pub fn drawn_at(doc: &Model, item: &Item, seconds: f64) -> bool {
+    let rate = rate(doc);
+    let frame = |seconds: f64| (seconds * rate).round();
+    let now = frame(seconds);
+    frame(secs(item.start)) <= now && now < frame(secs(end(item)))
+}
+
 /// The sequence showing, flattened into what the renderer draws; see
 /// [`concat_export::flatten`]. Empty with none showing. With the project
 /// folder, a cutout, a stabilization and a voice set apart are told where
@@ -1590,5 +1602,24 @@ mod tests {
         write_at(&mut number, 5.0, tick(2.0));
         assert_eq!(number.keys.len(), 2);
         assert_eq!(number.keys[1].value, 5.0);
+    }
+
+    /// The playhead is a 32-bit second: put on a cut, it is a hair to one
+    /// side of the tick the clip starts at, and the clip is the one shown.
+    #[test]
+    fn a_clip_is_drawn_from_the_frame_its_cut_is_on() {
+        let mut bench = bench::Bench::new();
+        let media = bench.add_media("game.mp4", concat_doc::model::MediaKind::Video, 2.0);
+        let lane = bench.main_lane();
+        let id = bench.add_clip(media, lane, 1.3);
+        let doc = bench.doc();
+        let clip = doc.items.get(id).expect("the clip");
+        let on_the_cut = f64::from(1.3_f32);
+        assert!(tick(on_the_cut) < clip.start, "a hair before it");
+        assert!(drawn_at(doc, clip, on_the_cut));
+        let frame = 1.0 / rate(doc);
+        assert!(!drawn_at(doc, clip, on_the_cut - frame));
+        assert!(drawn_at(doc, clip, end_s(clip) - frame));
+        assert!(!drawn_at(doc, clip, end_s(clip)), "its end is the next's");
     }
 }

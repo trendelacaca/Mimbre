@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} імпортовано; відтепер він у списку шрифтів",
   "studio.frameSaved": "Кадр збережено в {0}",
   "studio.freezeFrame": "Стоп-кадр",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "Імпортувати LUT",
   "studio.importMedia": "Імпортувати медіа…",
   "studio.importedLutsFindThem": "Імпортовано таблиць LUT: {0}; шукайте їх у розділі «Корекція › Таблиці LUT»",

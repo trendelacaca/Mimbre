@@ -5,7 +5,7 @@ import { Wave } from "../primitives/wave.slint";
 import { Theme } from "../theme/theme.slint";
 import { Fmt, Payload } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { ClipData, ClipKind, DropData, SnapGuide, TimelineTool, TrackData } from "model.slint";
+import { ClipData, ClipKind, DropData, LaneKeys, SnapGuide, TimelineTool, TrackData } from "model.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 
 // The lanes: the ruler, the banded track stack, the clips on it, the playhead
@@ -1264,6 +1264,8 @@ export component Lanes inherits Rectangle {
     in property <[ClipData]> clips;
     in property <TimelineTool> tool: TimelineTool.select;
     in property <float> playhead;
+    /// Whether the playhead is running.
+    in property <bool> playing;
     /// The selected clip's keys as instants; see `Editor.key-marks`.
     in property <[float]> key-marks;
     in property <float> frame-rate: 30;
@@ -1419,6 +1421,11 @@ export component Lanes inherits Rectangle {
     property <length> drag-pixels;
     /// `scroll-left` when the clip was pressed; see the clip's `dragged`.
     property <float> press-scroll;
+    /// Where the cut ended when the clip was pressed. Mimbre: `duration-seconds`
+    /// follows the clip as it is dragged, so a limit read from it went on
+    /// ahead of the view and the view never got there: fifteen seconds of
+    /// cut were an hour and a half away from the scroll in one drag.
+    property <float> press-duration;
     property <length> edge-zone: 40px;
     /// How far into the edge zone the pointer is, or past it, as 0..1: a
     /// pointer just inside it creeps, one well past the lanes runs. At one
@@ -1433,14 +1440,17 @@ export component Lanes inherits Rectangle {
             ? root.edge-zone - root.pointer-x
             : root.pointer-x - (root.width - root.edge-zone)) / (root.edge-zone * 2)));
     /// The furthest the right edge may scroll: a quarter of a view past the
-    /// cut's end, room to drop a clip after it, and no further - the view
-    /// used to run on into nothing for as long as the button was held.
+    /// cut's end, or half a view with a clip in hand, room to drop it after
+    /// the last one, and no further - the view used to run on into nothing
+    /// for as long as the button was held.
     property <float> view-seconds: root.width / 1px * root.seconds-per-pixel;
-    property <float> last-left: Math.max(root.scroll-left,
-        root.duration-seconds - root.view-seconds * 0.75);
+    property <float> edge-limit: root.clip-dragging
+        ? root.press-duration - root.view-seconds * 0.5
+        : root.duration-seconds - root.view-seconds * 0.75;
+    property <float> last-left: Math.max(root.scroll-left, root.edge-limit);
     property <bool> edge-left: root.pointer-x < root.edge-zone && root.scroll-left > 0;
     property <bool> edge-right: root.pointer-x > root.width - root.edge-zone
-        && root.scroll-left < root.duration-seconds - root.view-seconds * 0.75;
+        && root.scroll-left < root.edge-limit;
     property <bool> at-edge: (root.scrubbing || root.clip-dragging)
         && (root.edge-left || root.edge-right);
     /// Ticks the pointer has been held at the edge. The longer a drag waits
@@ -1574,364 +1584,125 @@ export component Lanes inherits Rectangle {
             return EventResult.accept;
         }
 
-        // ── banded lanes ─────────────────────────────────────────────────
-        for track[row] in root.tracks: Rectangle {
-            x: 0;
-            y: root.ruler-height + track.top - root.track-scroll;
-            width: parent.width;
-            height: track.height;
-            background: Math.mod(row, 2) == 0 ? Theme.lane : Theme.lane-alt;
-            visible: self.y + track.height > root.ruler-height && self.y < root.height;
-
-            Rectangle {
-                x: 0;
-                y: parent.height - 1px;
-                width: parent.width;
-                height: 1px;
-                background: Theme.line;
-            }
-        }
-
-        // The grid: one rule per ruler tick, so a clip edge can be read
-        // against the ruler without following it all the way up there. Same
-        // ladder, same positions — they are the same `tick`.
-        for step in 64: Rectangle {
-            property <float> seconds: root.first-tick + step * root.tick;
-
-            x: root.at(self.seconds);
-            y: root.ruler-height;
-            width: 1px;
-            height: root.lanes-h;
-            background: Theme.grid;
-            // Nothing before the start of the cut: a centred view begins
-            // half a screen before it, and that half is empty ground.
-            visible: root.tick > 0 && self.seconds >= 0
-                && self.x >= 0px && self.x < parent.width;
-        }
-
-        // Declared before the clips, so each clip takes its own press and what
-        // is left is the empty lane — which starts a band.
-        band := TouchArea {
-            x: 0;
-            y: root.ruler-height;
-            width: parent.width;
-            height: root.lanes-h;
-
-            property <bool> drawing;
-            property <bool> additive;
-            property <length> from-x;
-            property <length> from-y;
-            property <length> to-x;
-            property <length> to-y;
-
-            property <bool> mid;
-            property <length> mid-x;
-            property <length> mid-y;
-
-            pointer-event(event) => {
-                // Mimbre: the wheel held down drags the view, as in Filmora.
-                if (event.button == PointerEventButton.middle) {
-                    self.mid = event.kind == PointerEventKind.down;
-                    self.mid-x = self.mouse-x;
-                    self.mid-y = self.mouse-y;
-                    return;
-                }
-                if (event.kind == PointerEventKind.down) {
-                    root.floor-pressed();
-                    self.additive = event.modifiers.shift;
-                    self.from-x = self.mouse-x;
-                    self.from-y = self.mouse-y;
-                    self.to-x = self.mouse-x;
-                    self.to-y = self.mouse-y;
-                    self.drawing = true;
-                } else if (event.kind == PointerEventKind.up
-                    || event.kind == PointerEventKind.cancel) {
-                    if (self.drawing) {
-                        self.drawing = false;
-                        // A press that never travelled is a click, not a
-                        // band: the playhead goes where it landed, as on
-                        // the ruler - unless the ruler alone is to move it
-                        // (see `click-moves-playhead`). The empty band
-                        // still clears the selection below.
-                        if (root.click-moves-playhead
-                            && event.kind == PointerEventKind.up
-                            && Math.abs(self.to-x - self.from-x) <= 4px
-                            && Math.abs(self.to-y - self.from-y) <= 4px) {
-                            root.scrubbed(Math.max(0, root.seconds-at(self.from-x)));
-                        }
-                        root.band-selected(
-                            root.seconds-at(Math.min(self.from-x, self.to-x)),
-                            root.seconds-at(Math.max(self.from-x, self.to-x)),
-                            root.stack-y(Math.min(self.from-y, self.to-y)),
-                            root.stack-y(Math.max(self.from-y, self.to-y)),
-                            self.additive);
-                    }
-                }
-            }
-
-            moved => {
-                if (self.mid) {
-                    root.pan-by(self.mouse-x - self.mid-x, self.mouse-y - self.mid-y);
-                    self.mid-x = self.mouse-x;
-                    self.mid-y = self.mouse-y;
-                    return;
-                }
-                self.to-x = self.mouse-x;
-                self.to-y = self.mouse-y;
-            }
-
-            changed mouse-x => {
-                if (self.has-hover && !self.pressed) { root.hover-at(self.mouse-x); }
-            }
-            changed has-hover => {
-                if (!self.has-hover) { root.hover-off(); }
-            }
-        }
-
-        // ── the clips ────────────────────────────────────────────────────
-        for entry in root.clips: Clip {
-            panned(dx, dy) => { root.pan-by(dx, dy); }
-            x: root.at(entry.start);
-            // Both from the lane it sits on, so a clip follows its row's
-            // height without a second copy of it to keep in step.
-            y: root.row-y(entry.row) + 4px;
-            width: Math.max(2px, entry.duration * root.px-per-second);
-            height: Math.max(2px, root.tracks[entry.row].height - 10px);
-            visible: self.x + self.width > 0 && self.x < root.width
-                && self.y + self.height > root.ruler-height && self.y < root.height;
-
-            item: entry;
-            px-per-second: root.px-per-second;
-            viewport-width: parent.width;
-            tool: root.tool;
-            edge-grab: root.edge-grab;
-            // Read back through the lane the clip sits on rather than carried
-            // on the clip: locking is a property of the lane, and copying it
-            // onto every clip would be one more thing to keep in step.
-            locked: root.tracks[entry.row].locked;
-
-            // A press is not yet a drag: the edge scroll waits for the
-            // first report of one, which brings the pointer with it. Set
-            // here, with the last drag's pointer still in `pointer-x`, a
-            // click near the lanes' edge scrolled the view and moved the
-            // clip by the last drag's distance.
-            // https://github.com/jub0t/Concat/issues/247
-            pressed(additive, edge) => {
-                root.press-scroll = root.scroll-left;
-                root.drag-seconds = 0;
-                root.drag-pixels = 0;
-                root.clip-dragging = false;
-                root.clip-pressed(entry.id, additive, edge);
-            }
-            split-at(x) => {
-                root.clip-split(entry.id, entry.start + x / root.px-per-second);
-            }
-            volume-dragged(gain) => { root.clip-volume(entry.id, gain); }
-            fade-dragged(out, seconds) => { root.clip-fade(entry.id, out, seconds); }
-            // The clip reports its delta from the press; a view that has
-            // scrolled since then is added, so the clip stays under the
-            // pointer while the edge scrolls it along.
-            dragged(seconds, pixels) => {
-                root.drag-seconds = seconds;
-                root.drag-pixels = pixels;
-                root.clip-dragging = true;
-                root.clip-dragged(seconds + (root.scroll-left - root.press-scroll), pixels);
-            }
-            pointer-at(x) => { root.pointer-x = self.x + x; }
-            released => {
-                root.clip-dragging = false;
-                root.clip-released();
-            }
-            // Click anywhere on the timeline and the playhead goes there,
-            // a clip included: it is selected and the playhead lands on it.
-            // Not where the ruler alone is to move the playhead (see
-            // `click-moves-playhead`): the click selects.
-            double-clicked => { root.scrubbed(entry.start); }
-            clicked(x) => {
-                if (root.click-moves-playhead) {
-                    root.scrubbed(Math.max(0, root.seconds-at(self.x + x)));
-                }
-            }
-            hovered(x) => { root.hover-at(self.x + x); }
-            hover-ended => { root.hover-off(); }
-            context-requested => {
-                // Captured before the round trip: by the time the items come
-                // back the pointer may have moved, and a menu that opens away
-                // from the click reads as a misfire. `asked` goes up first for
-                // the same reason — the call below publishes before it
-                // returns, so the token can arrive inside it.
-                menu.request-x = wheel.mouse-x;
-                menu.request-y = wheel.mouse-y;
-                root.asked = true;
-                root.clip-context(entry.id);
-            }
-        }
-
-        // ── the band being drawn ─────────────────────────────────────────
-        if band.drawing: Rectangle {
-            x: Math.min(band.from-x, band.to-x);
-            y: root.ruler-height + Math.min(band.from-y, band.to-y);
-            width: Math.max(band.from-x, band.to-x) - Math.min(band.from-x, band.to-x);
-            height: Math.max(band.from-y, band.to-y) - Math.min(band.from-y, band.to-y);
-            background: Theme.accent-soft;
-            border-width: 1px;
-            border-color: Theme.accent;
-        }
-
-        // ── the drop target ──────────────────────────────────────────────
+        // ── what a playing timeline leaves still ─────────────────────────
         //
-        // Declared after the clips, so a drag reaches it before them — but a
-        // TouchArea ignores drag events and a DropArea ignores everything
-        // else, so the two never take each other's. It covers the lanes and
-        // not the ruler: a drop is a placement on a track, and the ruler is
-        // where time is scrubbed.
-        landing := DropArea {
-            x: 0;
-            y: root.ruler-height;
-            width: parent.width;
-            height: root.lanes-h;
-
-            can-drop(event) => {
-                // Rust is asked rather than told: it is the side that knows
-                // how long the media runs, what the payload names, and where
-                // the snap will pull the start to. It answers by publishing
-                // `drop`, which is both the ghost and the verdict — so this
-                // reads its own answer back, one statement later.
-                root.drag-hovered(Payload.text(event.data),
-                    root.seconds-at(event.position.x),
-                    root.stack-y(event.position.y));
-                return root.drop.active ? DragAction.copy : DragAction.none;
-            }
-
-            dropped(event) => {
-                root.dropped(Payload.text(event.data),
-                    root.seconds-at(event.position.x),
-                    root.stack-y(event.position.y));
-                return DragAction.copy;
-            }
-        }
-
-        // ── the ghost ────────────────────────────────────────────────────
-        //
-        // The clip the drop will make, drawn where it will make it. Gated on
-        // `has-drag` as well as on Rust's verdict: a drag that leaves the
-        // lanes gets an Exit and no further hover, so without it the ghost
-        // would sit there after the pointer had gone.
-        if root.drop.active && landing.has-drag: Rectangle {
-            x: root.at(root.drop.start);
-            y: root.row-y(root.drop.row) + 4px;
-            width: Math.max(2px, root.drop.duration * root.px-per-second);
-            height: Math.max(2px, root.tracks[root.drop.row].height - 10px);
-            border-radius: Theme.r-sm;
-            // Alpha in the paints, not `opacity`: it makes Slint flatten
-            // this element into an offscreen layer (as a rounded `clip` did
-            // under FemtoVG, before the app was Skia only), and a
-            // ghost is as wide as the clip it will make - a ten-minute drop
-            // at the default zoom asks for a 12000px texture and the GPU
-            // refuses past 8192. The children stay inside it on their own,
-            // so nothing needs clipping.
-            background: Paint.well(root.drop.kind).with-alpha(0.85);
-            // The accent, not the kind's mark: this is a target, and every
-            // other target in the window — the band, a selected clip — is
-            // outlined in it.
-            border-width: 2px;
-            border-color: Theme.accent.with-alpha(0.85);
-
-            Rectangle {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: 17px;
-                // The corners the ghost's own rounding used to cut.
-                border-top-left-radius: Theme.r-sm;
-                border-top-right-radius: Theme.r-sm;
-                background: Paint.mark(root.drop.kind).with-alpha(0.85);
-
-                if parent.width > 30px: Text {
-                    x: 7px;
-                    y: 0;
-                    width: parent.width - 14px;
-                    height: parent.height;
-                    text: root.drop.label;
-                    color: Theme.clip-ink.with-alpha(0.85);
-                    font-size: Theme.fs-sm;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-        }
-
-        // ── the ruler ────────────────────────────────────────────────────
-        //
-        // Last, so it paints over any lane scrolled up behind it, and so its
-        // scrub area sits above the band's.
+        // Mimbre: the ruler, the lanes and the clips, kept as one picture
+        // while the playhead runs over them. Slint redraws all of the
+        // window for each frame of the monitor, and every one of them drew
+        // every waveform and every filmstrip again to move a line one pixel.
+        // Drawn again only when something in here changes.
         Rectangle {
             x: 0;
             y: 0;
             width: parent.width;
-            height: root.ruler-height;
-            background: Theme.ruler;
-            clip: true;
+            height: parent.height;
+            cache-rendering-hint: root.playing || root.scrubbing;
 
-            // Fixed count, clipped to the pane. A tick count derived from the
-            // width would tear down and rebuild the whole row on every frame
-            // of a splitter drag; 64 covers any window at the 90px minimum
-            // spacing the ladder guarantees.
+            // ── banded lanes ─────────────────────────────────────────────────
+            for track[row] in root.tracks: Rectangle {
+                x: 0;
+                y: root.ruler-height + track.top - root.track-scroll;
+                width: parent.width;
+                height: track.height;
+                background: Math.mod(row, 2) == 0 ? Theme.lane : Theme.lane-alt;
+                visible: self.y + track.height > root.ruler-height && self.y < root.height;
+
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.line;
+                }
+            }
+
+            // The grid: one rule per ruler tick, so a clip edge can be read
+            // against the ruler without following it all the way up there. Same
+            // ladder, same positions — they are the same `tick`.
             for step in 64: Rectangle {
                 property <float> seconds: root.first-tick + step * root.tick;
 
                 x: root.at(self.seconds);
-                y: 0;
-                // Wide enough for the label it carries; the mark itself is the
-                // 1px child pinned at this cell's leading edge.
-                width: 64px;
-                height: root.ruler-height;
-                background: Colors.transparent;
-                // And none before the cut starts; see the grid.
-                visible: root.tick > 0 && self.seconds >= 0 && self.x < parent.width;
-
-                Rectangle {
-                    x: 0;
-                    y: parent.height - 7px;
-                    width: 1px;
-                    height: 7px;
-                    background: Theme.line-strong;
-                }
-
-                Text {
-                    x: 5px;
-                    y: 0;
-                    width: parent.width - 7px;
-                    height: parent.height - 7px;
-                    text: Fmt.frames-timecode(parent.seconds, root.frame-rate);
-                    color: Theme.fg-dim;
-                    font-size: Theme.fs-xs;
-                    vertical-alignment: center;
-                }
+                y: root.ruler-height;
+                width: 1px;
+                height: root.lanes-h;
+                background: Theme.grid;
+                // Nothing before the start of the cut: a centred view begins
+                // half a screen before it, and that half is empty ground.
+                visible: root.tick > 0 && self.seconds >= 0
+                    && self.x >= 0px && self.x < parent.width;
             }
 
-            Rectangle {
+            // Declared before the clips, so each clip takes its own press and what
+            // is left is the empty lane — which starts a band.
+            band := TouchArea {
                 x: 0;
-                y: parent.height - 1px;
+                y: root.ruler-height;
                 width: parent.width;
-                height: 1px;
-                background: Theme.line;
-            }
+                height: root.lanes-h;
 
-            // The ruler is the scrub strip: pressed and dragged, the playhead
-            // follows. In the lanes a click sends the playhead too, and a
-            // drag draws a band instead — the two gestures share one surface
-            // by whether the pointer travelled.
-            // Mimbre, as Filmora: the playhead's head is dragged to scrub;
-            // a click anywhere else on the ruler sends the playhead there;
-            // and a drag along the ruler away from the head zooms the
-            // lanes - right closer, left further - about where it began.
-            scrub := TouchArea {
-                mouse-cursor: self.mode == 2 ? MouseCursor.ew-resize : MouseCursor.pointer;
-                /// 0 idle, 1 the head held, 2 zooming, 3 pressed, not yet moved.
-                property <int> mode: 0;
-                property <length> last-x;
-                property <float> anchor;
+                property <bool> drawing;
+                property <bool> additive;
+                property <length> from-x;
+                property <length> from-y;
+                property <length> to-x;
+                property <length> to-y;
+
+                property <bool> mid;
+                property <length> mid-x;
+                property <length> mid-y;
+
+                pointer-event(event) => {
+                    // Mimbre: the wheel held down drags the view, as in Filmora.
+                    if (event.button == PointerEventButton.middle) {
+                        self.mid = event.kind == PointerEventKind.down;
+                        self.mid-x = self.mouse-x;
+                        self.mid-y = self.mouse-y;
+                        return;
+                    }
+                    if (event.kind == PointerEventKind.down) {
+                        root.floor-pressed();
+                        self.additive = event.modifiers.shift;
+                        self.from-x = self.mouse-x;
+                        self.from-y = self.mouse-y;
+                        self.to-x = self.mouse-x;
+                        self.to-y = self.mouse-y;
+                        self.drawing = true;
+                    } else if (event.kind == PointerEventKind.up
+                        || event.kind == PointerEventKind.cancel) {
+                        if (self.drawing) {
+                            self.drawing = false;
+                            // A press that never travelled is a click, not a
+                            // band: the playhead goes where it landed, as on
+                            // the ruler - unless the ruler alone is to move it
+                            // (see `click-moves-playhead`). The empty band
+                            // still clears the selection below.
+                            if (root.click-moves-playhead
+                                && event.kind == PointerEventKind.up
+                                && Math.abs(self.to-x - self.from-x) <= 4px
+                                && Math.abs(self.to-y - self.from-y) <= 4px) {
+                                root.scrubbed(Math.max(0, root.seconds-at(self.from-x)));
+                            }
+                            root.band-selected(
+                                root.seconds-at(Math.min(self.from-x, self.to-x)),
+                                root.seconds-at(Math.max(self.from-x, self.to-x)),
+                                root.stack-y(Math.min(self.from-y, self.to-y)),
+                                root.stack-y(Math.max(self.from-y, self.to-y)),
+                                self.additive);
+                        }
+                    }
+                }
+
+                moved => {
+                    if (self.mid) {
+                        root.pan-by(self.mouse-x - self.mid-x, self.mouse-y - self.mid-y);
+                        self.mid-x = self.mouse-x;
+                        self.mid-y = self.mouse-y;
+                        return;
+                    }
+                    self.to-x = self.mouse-x;
+                    self.to-y = self.mouse-y;
+                }
 
                 changed mouse-x => {
                     if (self.has-hover && !self.pressed) { root.hover-at(self.mouse-x); }
@@ -1939,40 +1710,368 @@ export component Lanes inherits Rectangle {
                 changed has-hover => {
                     if (!self.has-hover) { root.hover-off(); }
                 }
-                pointer-event(event) => {
-                    if (event.kind == PointerEventKind.down) {
-                        root.pointer-x = self.mouse-x;
-                        self.last-x = self.mouse-x;
-                        self.anchor = Math.max(0, root.seconds-at(self.mouse-x));
-                        if (Math.abs(self.mouse-x - root.at(root.playhead)) <= 8px) {
-                            self.mode = 1;
-                            root.scrubbing = true;
-                        } else {
-                            self.mode = 3;
-                        }
-                    } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                        if (self.mode == 3 && event.kind == PointerEventKind.up) {
-                            root.scrubbed(self.anchor);
-                        }
-                        self.mode = 0;
-                        root.scrubbing = false;
+            }
+
+            // ── the clips ────────────────────────────────────────────────────
+            for entry in root.clips: Clip {
+                panned(dx, dy) => { root.pan-by(dx, dy); }
+                x: root.at(entry.start);
+                // Both from the lane it sits on, so a clip follows its row's
+                // height without a second copy of it to keep in step.
+                y: root.row-y(entry.row) + 4px;
+                width: Math.max(2px, entry.duration * root.px-per-second);
+                height: Math.max(2px, root.tracks[entry.row].height - 10px);
+                visible: self.x + self.width > 0 && self.x < root.width
+                    && self.y + self.height > root.ruler-height && self.y < root.height;
+
+                item: entry;
+                px-per-second: root.px-per-second;
+                viewport-width: parent.width;
+                tool: root.tool;
+                edge-grab: root.edge-grab;
+                // Read back through the lane the clip sits on rather than carried
+                // on the clip: locking is a property of the lane, and copying it
+                // onto every clip would be one more thing to keep in step.
+                locked: root.tracks[entry.row].locked;
+
+                // A press is not yet a drag: the edge scroll waits for the
+                // first report of one, which brings the pointer with it. Set
+                // here, with the last drag's pointer still in `pointer-x`, a
+                // click near the lanes' edge scrolled the view and moved the
+                // clip by the last drag's distance.
+                // https://github.com/jub0t/Concat/issues/247
+                pressed(additive, edge) => {
+                    root.press-scroll = root.scroll-left;
+                    root.press-duration = root.duration-seconds;
+                    root.drag-seconds = 0;
+                    root.drag-pixels = 0;
+                    root.clip-dragging = false;
+                    root.clip-pressed(entry.id, additive, edge);
+                }
+                split-at(x) => {
+                    root.clip-split(entry.id, entry.start + x / root.px-per-second);
+                }
+                volume-dragged(gain) => { root.clip-volume(entry.id, gain); }
+                fade-dragged(out, seconds) => { root.clip-fade(entry.id, out, seconds); }
+                // The clip reports its delta from the press; a view that has
+                // scrolled since then is added, so the clip stays under the
+                // pointer while the edge scrolls it along.
+                //
+                // Mimbre: past the lanes' edge the clip stays at the edge, where
+                // it can be seen, and only the view goes on: carried as far out
+                // as the pointer, it was let go somewhere off the screen.
+                dragged(seconds, pixels) => {
+                    let past = Math.max(0px, root.pointer-x - root.width)
+                        + Math.min(0px, root.pointer-x);
+                    root.drag-seconds = seconds - past / root.px-per-second;
+                    root.drag-pixels = pixels;
+                    root.clip-dragging = true;
+                    root.clip-dragged(root.drag-seconds + (root.scroll-left - root.press-scroll), pixels);
+                }
+                pointer-at(x) => { root.pointer-x = self.x + x; }
+                released => {
+                    root.clip-dragging = false;
+                    root.clip-released();
+                }
+                // Click anywhere on the timeline and the playhead goes there,
+                // a clip included: it is selected and the playhead lands on it.
+                // Not where the ruler alone is to move the playhead (see
+                // `click-moves-playhead`): the click selects.
+                double-clicked => { root.scrubbed(entry.start); }
+                clicked(x) => {
+                    if (root.click-moves-playhead) {
+                        root.scrubbed(Math.max(0, root.seconds-at(self.x + x)));
                     }
                 }
+                hovered(x) => { root.hover-at(self.x + x); }
+                hover-ended => { root.hover-off(); }
+                context-requested => {
+                    // Captured before the round trip: by the time the items come
+                    // back the pointer may have moved, and a menu that opens away
+                    // from the click reads as a misfire. `asked` goes up first for
+                    // the same reason — the call below publishes before it
+                    // returns, so the token can arrive inside it.
+                    menu.request-x = wheel.mouse-x;
+                    menu.request-y = wheel.mouse-y;
+                    root.asked = true;
+                    root.clip-context(entry.id);
+                }
+            }
+
+            // ── Mimbre: the clips' keys ──────────────────────────────────────
+            //
+            // A diamond across the middle of a clip for every moment it has a
+            // key at, selected or not, so an animated clip is known by looking.
+            // Pressed, its clip is selected; clicked, the playhead goes there;
+            // dragged, every key of that moment goes along. At a clip's ends,
+            // where its edge is what a hand is after, and on one too narrow to
+            // take hold of beside its diamonds, they are only seen.
+            for mark in LaneKeys.keys: diamond := TouchArea {
+                property <float> drag-to: mark.at;
+                property <bool> dragging;
+                property <length> core: 13px;
+
+                x: root.at(self.dragging ? self.drag-to : mark.at) - self.width / 2;
+                y: root.row-y(mark.row) + 4px
+                    + (Math.max(2px, root.tracks[mark.row].height - 10px) - self.height) / 2;
+                width: 17px;
+                height: 17px;
+                visible: self.x + self.width > 0 && self.x < root.width
+                    && self.y + self.height > root.ruler-height && self.y < root.height;
+                enabled: root.tool == TimelineTool.select && !root.tracks[mark.row].locked
+                    && mark.duration * root.px-per-second > 60px
+                    && (mark.at - mark.start) * root.px-per-second > 8px
+                    && (mark.start + mark.duration - mark.at) * root.px-per-second > 8px;
+                mouse-cursor: pointer;
+
+                Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: diamond.core + (diamond.has-hover || diamond.dragging ? 3px : 0px);
+                    height: self.width;
+                    viewbox-width: 10;
+                    viewbox-height: 10;
+                    commands: "M 5 0.75 L 9.25 5 L 5 9.25 L 0.75 5 Z";
+                    fill: Theme.accent;
+                    stroke: Theme.ruler;
+                    stroke-width: 1.5px;
+                }
+
                 moved => {
-                    if (!self.pressed) {
+                    if (self.pressed && (self.dragging
+                        || Math.abs(self.mouse-x - self.pressed-x) > 3px)) {
+                        self.dragging = true;
+                        // From where the diamond is now: it moves with the
+                        // pointer, and `mouse-x` is measured from it.
+                        self.drag-to = Math.max(0, root.seconds-at(
+                            self.x + self.width / 2 + self.mouse-x - self.pressed-x));
+                    }
+                }
+                pointer-event(event) => {
+                    if (event.button != PointerEventButton.left) {
                         return;
                     }
-                    if (self.mode == 3 && Math.abs(self.mouse-x - self.pressed-x) > 4px) {
-                        self.mode = 2;
+                    if (event.kind == PointerEventKind.down) {
+                        LaneKeys.pressed(mark.clip);
+                    } else if (event.kind == PointerEventKind.up
+                        || event.kind == PointerEventKind.cancel) {
+                        if (self.dragging && Math.abs(self.drag-to - mark.at) > 0.0005) {
+                            root.key-mark-moved(mark.at, self.drag-to);
+                        } else if (event.kind == PointerEventKind.up) {
+                            root.scrubbed(mark.at);
+                        }
+                        self.dragging = false;
                     }
-                    if (self.mode == 1) {
-                        root.pointer-x = self.mouse-x;
-                        root.scrubbed(Math.max(0, root.seconds-at(self.mouse-x)));
-                    } else if (self.mode == 2) {
-                        let step = (self.mouse-x - self.last-x) / 1px;
-                        self.last-x = self.mouse-x;
-                        if (step != 0) {
-                            root.zoomed(Math.pow(1.01, -step), self.anchor);
+                }
+            }
+
+            // ── the band being drawn ─────────────────────────────────────────
+            if band.drawing: Rectangle {
+                x: Math.min(band.from-x, band.to-x);
+                y: root.ruler-height + Math.min(band.from-y, band.to-y);
+                width: Math.max(band.from-x, band.to-x) - Math.min(band.from-x, band.to-x);
+                height: Math.max(band.from-y, band.to-y) - Math.min(band.from-y, band.to-y);
+                background: Theme.accent-soft;
+                border-width: 1px;
+                border-color: Theme.accent;
+            }
+
+            // ── the drop target ──────────────────────────────────────────────
+            //
+            // Declared after the clips, so a drag reaches it before them — but a
+            // TouchArea ignores drag events and a DropArea ignores everything
+            // else, so the two never take each other's. It covers the lanes and
+            // not the ruler: a drop is a placement on a track, and the ruler is
+            // where time is scrubbed.
+            landing := DropArea {
+                x: 0;
+                y: root.ruler-height;
+                width: parent.width;
+                height: root.lanes-h;
+
+                can-drop(event) => {
+                    // Rust is asked rather than told: it is the side that knows
+                    // how long the media runs, what the payload names, and where
+                    // the snap will pull the start to. It answers by publishing
+                    // `drop`, which is both the ghost and the verdict — so this
+                    // reads its own answer back, one statement later.
+                    root.drag-hovered(Payload.text(event.data),
+                        root.seconds-at(event.position.x),
+                        root.stack-y(event.position.y));
+                    return root.drop.active ? DragAction.copy : DragAction.none;
+                }
+
+                dropped(event) => {
+                    root.dropped(Payload.text(event.data),
+                        root.seconds-at(event.position.x),
+                        root.stack-y(event.position.y));
+                    return DragAction.copy;
+                }
+            }
+
+            // ── the ghost ────────────────────────────────────────────────────
+            //
+            // The clip the drop will make, drawn where it will make it. Gated on
+            // `has-drag` as well as on Rust's verdict: a drag that leaves the
+            // lanes gets an Exit and no further hover, so without it the ghost
+            // would sit there after the pointer had gone.
+            if root.drop.active && landing.has-drag: Rectangle {
+                x: root.at(root.drop.start);
+                y: root.row-y(root.drop.row) + 4px;
+                width: Math.max(2px, root.drop.duration * root.px-per-second);
+                height: Math.max(2px, root.tracks[root.drop.row].height - 10px);
+                border-radius: Theme.r-sm;
+                // Alpha in the paints, not `opacity`: it makes Slint flatten
+                // this element into an offscreen layer (as a rounded `clip` did
+                // under FemtoVG, before the app was Skia only), and a
+                // ghost is as wide as the clip it will make - a ten-minute drop
+                // at the default zoom asks for a 12000px texture and the GPU
+                // refuses past 8192. The children stay inside it on their own,
+                // so nothing needs clipping.
+                background: Paint.well(root.drop.kind).with-alpha(0.85);
+                // The accent, not the kind's mark: this is a target, and every
+                // other target in the window — the band, a selected clip — is
+                // outlined in it.
+                border-width: 2px;
+                border-color: Theme.accent.with-alpha(0.85);
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 17px;
+                    // The corners the ghost's own rounding used to cut.
+                    border-top-left-radius: Theme.r-sm;
+                    border-top-right-radius: Theme.r-sm;
+                    background: Paint.mark(root.drop.kind).with-alpha(0.85);
+
+                    if parent.width > 30px: Text {
+                        x: 7px;
+                        y: 0;
+                        width: parent.width - 14px;
+                        height: parent.height;
+                        text: root.drop.label;
+                        color: Theme.clip-ink.with-alpha(0.85);
+                        font-size: Theme.fs-sm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // ── the ruler ────────────────────────────────────────────────────
+            //
+            // Last, so it paints over any lane scrolled up behind it, and so its
+            // scrub area sits above the band's.
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: root.ruler-height;
+                background: Theme.ruler;
+                clip: true;
+
+                // Fixed count, clipped to the pane. A tick count derived from the
+                // width would tear down and rebuild the whole row on every frame
+                // of a splitter drag; 64 covers any window at the 90px minimum
+                // spacing the ladder guarantees.
+                for step in 64: Rectangle {
+                    property <float> seconds: root.first-tick + step * root.tick;
+
+                    x: root.at(self.seconds);
+                    y: 0;
+                    // Wide enough for the label it carries; the mark itself is the
+                    // 1px child pinned at this cell's leading edge.
+                    width: 64px;
+                    height: root.ruler-height;
+                    background: Colors.transparent;
+                    // And none before the cut starts; see the grid.
+                    visible: root.tick > 0 && self.seconds >= 0 && self.x < parent.width;
+
+                    Rectangle {
+                        x: 0;
+                        y: parent.height - 7px;
+                        width: 1px;
+                        height: 7px;
+                        background: Theme.line-strong;
+                    }
+
+                    Text {
+                        x: 5px;
+                        y: 0;
+                        width: parent.width - 7px;
+                        height: parent.height - 7px;
+                        text: Fmt.frames-timecode(parent.seconds, root.frame-rate);
+                        color: Theme.fg-dim;
+                        font-size: Theme.fs-xs;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.line;
+                }
+
+                // The ruler is the scrub strip: pressed and dragged, the playhead
+                // follows. In the lanes a click sends the playhead too, and a
+                // drag draws a band instead — the two gestures share one surface
+                // by whether the pointer travelled.
+                // Mimbre, as Filmora: the playhead's head is dragged to scrub;
+                // a click anywhere else on the ruler sends the playhead there;
+                // and a drag along the ruler away from the head zooms the
+                // lanes - right closer, left further - about where it began.
+                scrub := TouchArea {
+                    mouse-cursor: self.mode == 2 ? MouseCursor.ew-resize : MouseCursor.pointer;
+                    /// 0 idle, 1 the head held, 2 zooming, 3 pressed, not yet moved.
+                    property <int> mode: 0;
+                    property <length> last-x;
+                    property <float> anchor;
+
+                    changed mouse-x => {
+                        if (self.has-hover && !self.pressed) { root.hover-at(self.mouse-x); }
+                    }
+                    changed has-hover => {
+                        if (!self.has-hover) { root.hover-off(); }
+                    }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            root.pointer-x = self.mouse-x;
+                            self.last-x = self.mouse-x;
+                            self.anchor = Math.max(0, root.seconds-at(self.mouse-x));
+                            if (Math.abs(self.mouse-x - root.at(root.playhead)) <= 8px) {
+                                self.mode = 1;
+                                root.scrubbing = true;
+                            } else {
+                                self.mode = 3;
+                            }
+                        } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            if (self.mode == 3 && event.kind == PointerEventKind.up) {
+                                root.scrubbed(self.anchor);
+                            }
+                            self.mode = 0;
+                            root.scrubbing = false;
+                        }
+                    }
+                    moved => {
+                        if (!self.pressed) {
+                            return;
+                        }
+                        if (self.mode == 3 && Math.abs(self.mouse-x - self.pressed-x) > 4px) {
+                            self.mode = 2;
+                        }
+                        if (self.mode == 1) {
+                            root.pointer-x = self.mouse-x;
+                            root.scrubbed(Math.max(0, root.seconds-at(self.mouse-x)));
+                        } else if (self.mode == 2) {
+                            let step = (self.mouse-x - self.last-x) / 1px;
+                            self.last-x = self.mouse-x;
+                            if (step != 0) {
+                                root.zoomed(Math.pow(1.01, -step), self.anchor);
+                            }
                         }
                     }
                 }
@@ -2028,8 +2127,11 @@ export component Lanes inherits Rectangle {
             moved => {
                 if (self.pressed) {
                     self.dragging = true;
-                    self.drag-to = Math.max(0,
-                        root.seconds-at(root.at(mark) + self.mouse-x - self.pressed-x));
+                    // From where the diamond is now, not from its key: it
+                    // moves with the pointer, and measured from the key it
+                    // went half as far as the hand did.
+                    self.drag-to = Math.max(0, root.seconds-at(
+                        self.x + self.size / 2 + self.mouse-x - self.pressed-x));
                 }
             }
             pointer-event(event) => {

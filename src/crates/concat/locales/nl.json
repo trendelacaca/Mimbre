@@ -895,6 +895,8 @@
   "studio.fontImported": "{0} geïmporteerd; het staat vanaf nu in de lijst met lettertypen",
   "studio.frameSaved": "Frame opgeslagen in {0}",
   "studio.freezeFrame": "Beeld bevriezen",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "LUT importeren",
   "studio.importMedia": "Media importeren…",
   "studio.importedLutsFindThem": "LUT's geïmporteerd: {0}; je vindt ze onder Aanpassingen › LUT's",

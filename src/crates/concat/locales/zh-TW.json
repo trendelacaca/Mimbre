@@ -895,6 +895,8 @@
   "studio.fontImported": "已匯入 {0}，從現在起會出現在字型清單中",
   "studio.frameSaved": "已將畫格儲存到 {0}",
   "studio.freezeFrame": "定格畫面",
+  "studio.gapTookMany": "Closed the gap. {0} texts or sounds that were only over what you deleted went with it; undo brings them back",
+  "studio.gapTookOne": "Closed the gap. A text or sound that was only over what you deleted went with it; undo brings it back",
   "studio.importLut": "匯入 LUT",
   "studio.importMedia": "匯入媒體…",
   "studio.importedLutsFindThem": "已匯入 {0} 個 LUT，可在「調節 › LUT 清單」中找到",

@@ -255,7 +255,10 @@ pub fn lay_out(node: &Dock, (x, y, w, h): (f32, f32, f32, f32), out: &mut DockLa
 
             let along = if *columns { w } else { h };
             let usable = (along - SEAT_GAP).max(0.0);
-            let head = (usable * ratio).clamp(0.0, usable);
+            // Mimbre: on a whole pixel. Between two, every icon and hairline
+            // past the gutter was smeared over both, and hopped onto one as
+            // playback started and its pane was kept as a picture.
+            let head = (usable * ratio).round().clamp(0.0, usable);
             out.extents[index] = usable;
             out.dividers[index] = if *columns {
                 DockDivider {

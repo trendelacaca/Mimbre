@@ -218,7 +218,7 @@ impl Studio {
             std::time::Duration::from_millis(8),
             move || {
                 crate::host::Shell::with(|shell, app| {
-                    {
+                    let turned = {
                         let mut studio = shell.studio.borrow_mut();
                         let end = studio.duration();
                         let position = studio.host.playback.position_now() as f32;
@@ -229,6 +229,7 @@ impl Studio {
                         }
                         shown = Some(frame);
                         studio.playhead = position.min(end);
+                        let left_before = studio.lanes.scroll_left;
                         // The view follows: a playhead that runs off the
                         // right edge, or sits off the left, pages the lanes
                         // to it, the way every editor keeps the cut in view.
@@ -248,8 +249,19 @@ impl Studio {
                         } else {
                             studio.request_preview();
                         }
+                        !studio.playing || studio.lanes.scroll_left != left_before
+                    };
+                    // The frame asked for brings the playhead with it when it
+                    // lands (see `spawn_frame`), so each frame is one redraw
+                    // of the window. Published here only when the lanes move
+                    // on, and when the frames are too slow for the playhead
+                    // to wait for them.
+                    let studio = shell.studio.borrow();
+                    if turned {
+                        studio.publish_lanes(&app, &shell.models);
+                    } else if !studio.head_flows() {
+                        studio.publish_played(&app, &shell.models);
                     }
-                    shell.studio.borrow().publish_lanes(&app, &shell.models);
                 });
             },
         );

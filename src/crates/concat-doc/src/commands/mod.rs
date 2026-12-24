@@ -39,10 +39,12 @@
 //! trim, a ripple speed change, a drop that makes room, a freeze frame)
 //! moves the other lanes' clips after the edit by as much, so what was
 //! placed against the footage stays on its frames. Removing clips with
-//! ripple closes up only the lanes it took clips from.
+//! ripple closes up only the lanes it took clips from; [`Command::CutTime`]
+//! closes up all of them, whichever lane the footage is on.
 
 mod clips;
 pub mod consolidation;
+mod gaps;
 mod look;
 mod place;
 mod project;
@@ -62,6 +64,7 @@ use crate::model::{
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
 
+pub use gaps::{holds_footage, holes};
 pub use speed::{speed_from_decimal, speed_graph};
 
 /// The shortest a trim, a split or a speed change leaves a clip: a
@@ -727,6 +730,18 @@ pub enum Command {
         /// Close up.
         ripple: bool,
     },
+    /// Stretches of the timeline showing taken out, every lane moving up
+    /// over them; what [`holes`] finds after a delete or a trim. An item
+    /// inside a stretch goes with it, and one that runs into it is
+    /// shortened: footage loses the stretch, a still, a title or a layer
+    /// as much off its end, and a recording only what the next item on its
+    /// lane needs.
+    CutTime {
+        /// Where each stretch starts, and how long it is.
+        spans: Vec<(Tick, TickLen)>,
+        /// Lanes left as they are: the locked ones.
+        fixed: Vec<LaneId>,
+    },
     /// `updateClip`: some of a clip's settings.
     UpdateClip {
         /// The clip.
@@ -971,6 +986,7 @@ impl Command {
             Command::MergeClips { .. } => "Merge clips",
             Command::ConsolidateClips { .. } => "Consolidate clips",
             Command::RemoveClips { .. } => "Delete",
+            Command::CutTime { .. } => "Close gap",
             Command::UpdateClip { .. } => "Edit clip",
             Command::StyleTextRange { .. } | Command::ClearTextStyles { .. } => "Style words",
             Command::SetClipSpeed { .. } => "Change speed",
@@ -1346,6 +1362,7 @@ impl Ed<'_> {
             C::MergeClips { items } => self.merge(items),
             C::ConsolidateClips { items, file } => self.consolidate(items, file),
             C::RemoveClips { items, ripple } => self.remove_clips(items, *ripple),
+            C::CutTime { spans, fixed } => self.cut_time(spans, fixed),
             C::UpdateClip { item, patch } => self.update_clip(*item, patch),
             C::StyleTextRange {
                 item,
