@@ -12,7 +12,7 @@ use concat_doc::commands::{ClipMove, Command, Edge, holds_footage, holes, run};
 use concat_doc::model::{
     Content, Item, ItemId, LaneId, Media, MediaId, MediaKind, Model, Size, Take,
 };
-use concat_doc::{Document, Origin, TICKS_PER_SECOND, Tick, TickDur, TickLen, TypedId};
+use concat_doc::{Document, Origin, TICKS_PER_SECOND, Tick, TickDur, TickLen};
 
 const MUSIC: usize = 0;
 const GAME: usize = 1;
